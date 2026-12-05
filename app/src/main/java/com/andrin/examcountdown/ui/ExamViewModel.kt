@@ -261,9 +261,13 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
         startsAtMillis: Long,
         reminderAtMillis: Long?,
         reminderLeadTimesMinutes: List<Long> = emptyList(),
-        studySessions: List<SchoolEvent> = emptyList()
+        studySessions: List<SchoolEvent> = emptyList(),
+        onSaved: (Boolean) -> Unit
     ) {
-        if (title.isBlank()) return
+        if (title.isBlank()) {
+            onSaved(false)
+            return
+        }
         viewModelScope.launch {
             val normalizedLeadTimes = reminderLeadTimesMinutes
                 .map { it.coerceAtLeast(1L) }
@@ -278,10 +282,13 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
                 reminderAtEpochMillis = reminderAtMillis,
                 reminderLeadTimesMinutes = normalizedLeadTimes
             )
-            repository.addExam(exam)
-            if (studySessions.isNotEmpty()) {
-                repository.addCustomEvents(studySessions)
+            try {
+                repository.addExam(exam, studySessions)
+            } catch (_: java.io.IOException) {
+                onSaved(false)
+                return@launch
             }
+            onSaved(true)
             ExamReminderScheduler.scheduleExamReminder(getApplication(), exam)
             WidgetUpdater.updateAll(getApplication())
         }
@@ -670,6 +677,19 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
                 val error = throwable.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
                 onDone("Löschen fehlgeschlagen: $error")
             }
+        }
+    }
+
+    fun saveStudySessions(examId: String, events: List<SchoolEvent>, onSaved: (Int?) -> Unit) {
+        viewModelScope.launch {
+            val added = try {
+                repository.addStudySessions(examId, events)
+            } catch (_: java.io.IOException) {
+                onSaved(null)
+                return@launch
+            }
+            onSaved(added)
+            if (added > 0) WidgetUpdater.updateAll(getApplication())
         }
     }
 

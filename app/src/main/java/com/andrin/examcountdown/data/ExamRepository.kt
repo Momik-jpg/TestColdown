@@ -266,8 +266,8 @@ class ExamRepository(
             }
         }
 
-    suspend fun addExam(exam: Exam) {
-        snapshotStore.addExam(exam)
+    suspend fun addExam(exam: Exam, studySessions: List<SchoolEvent> = emptyList()) {
+        snapshotStore.addExam(exam, studySessions)
     }
 
     suspend fun replaceIcalImportedExams(imported: List<Exam>) {
@@ -293,6 +293,9 @@ class ExamRepository(
     suspend fun replaceSyncedEvents(imported: List<SchoolEvent>) {
         snapshotStore.replaceSyncedEvents(imported)
     }
+
+    suspend fun addStudySessions(examId: String, events: List<SchoolEvent>): Int =
+        snapshotStore.addStudySessions(examId, events)
 
     suspend fun addCustomEvents(events: List<SchoolEvent>) {
         snapshotStore.addCustomEvents(events)
