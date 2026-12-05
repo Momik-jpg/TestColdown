@@ -1,8 +1,25 @@
 package com.andrin.examcountdown.ui
 
-/** Accept decimal commas as well as dots; non-finite values cannot be a grade or weight. */
-internal fun parseGradeNumber(raw: String): Double? =
-    raw.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
+import java.math.BigDecimal
+import java.math.RoundingMode
+
+private const val SWISS_GROUP_SEPARATORS = " '’\u00A0\u202F"
+private val groupSeparator = Regex("[$SWISS_GROUP_SEPARATORS]")
+private val groupedGradeNumber = Regex(
+    """[+-]?[0-9]{1,3}(?:[$SWISS_GROUP_SEPARATORS][0-9]{3})+(?:[.,][0-9]+)?"""
+)
+
+/** Accept decimal commas and dots without treating them as thousands separators. */
+internal fun parseGradeNumber(raw: String): Double? {
+    val input = raw.trim()
+    val decimal = if (groupSeparator.containsMatchIn(input)) {
+        if (!groupedGradeNumber.matches(input)) return null
+        input.replace(groupSeparator, "")
+    } else {
+        input
+    }
+    return decimal.replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
+}
 
 internal fun parseSchoolGrade(raw: String): Double? =
     parseGradeNumber(raw)?.takeIf { it in 1.0..6.0 }
@@ -17,3 +34,36 @@ internal fun weightedGradeAverage(values: List<Pair<Double, Double>>): Double? {
     val weight = values.sumOf { it.second / scale }
     return values.sumOf { it.first * (it.second / scale) } / weight
 }
+
+// A displayed minimum must never round down. Decimal arithmetic also keeps
+// exact thresholds (for example 6.00 or 37.50) from jumping to the next cent.
+internal fun minimumNextGrade(
+    grades: List<Pair<Double, Double>>,
+    targetAverage: Double,
+    nextWeight: Double
+): BigDecimal {
+    val target = BigDecimal.valueOf(targetAverage)
+    val weight = BigDecimal.valueOf(nextWeight)
+    val amount = grades.fold(target.multiply(weight)) { sum, (grade, existingWeight) ->
+        sum.add(target.subtract(BigDecimal.valueOf(grade)).multiply(BigDecimal.valueOf(existingWeight)))
+    }
+    return amount.divide(weight, 2, RoundingMode.CEILING)
+}
+
+internal fun minimumPointsForGrade(
+    targetGrade: Double,
+    minGrade: Double,
+    maxGrade: Double,
+    maxPoints: Double
+): BigDecimal {
+    val lower = BigDecimal.valueOf(minGrade)
+    val upper = BigDecimal.valueOf(maxGrade)
+    val cap = BigDecimal.valueOf(maxPoints)
+    return BigDecimal.valueOf(targetGrade).subtract(lower)
+        .multiply(cap)
+        .divide(upper.subtract(lower), 2, RoundingMode.CEILING)
+        .min(cap)
+}
+
+internal fun formatMinimum(value: BigDecimal): String =
+    value.setScale(maxOf(2, value.stripTrailingZeros().scale())).toPlainString().replace('.', ',')

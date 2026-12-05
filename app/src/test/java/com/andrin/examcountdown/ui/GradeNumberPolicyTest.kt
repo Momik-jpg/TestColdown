@@ -10,6 +10,18 @@ class GradeNumberPolicyTest {
         assertEquals(5.25, parseGradeNumber("5.25")!!, 0.0)
     }
 
+    @Test fun acceptsSwissThousandsSeparatorsWithoutGuessingMalformedGroups() {
+        listOf("1'234.5", "1’234,5", "1 234,5", "1 234.5", "1 234.5").forEach {
+            assertEquals(1234.5, parseGradeNumber(it)!!, 0.0)
+        }
+        assertEquals(1_234_567.89, parseGradeNumber("1’234’567,89")!!, 0.0)
+        listOf("12'34", "1’00", "4 50", "1’234,5’0", "1,234.50").forEach {
+            assertNull(parseGradeNumber(it))
+        }
+        assertEquals(1.234, parseGradeNumber("1.234")!!, 0.0)
+        assertNull(parseSchoolGrade("1’000"))
+    }
+
     @Test fun rejectsInvalidAndNonFiniteNumbers() {
         listOf("", "fünf", "NaN", "Infinity", "-Infinity", "1e999").forEach {
             assertNull(parseGradeNumber(it))
@@ -31,5 +43,22 @@ class GradeNumberPolicyTest {
         assertEquals(4.0, weightedGradeAverage(listOf(2.0 to 1e308, 6.0 to 1e308))!!, 0.0)
         assertEquals(5.0, weightedGradeAverage(listOf(2.0 to 1.0, 6.0 to 3.0))!!, 1e-12)
         assertNull(weightedGradeAverage(emptyList()))
+    }
+
+    @Test fun nextGradeNeverRoundsTheMinimumDown() {
+        // An exact 4.004 minimum would have been displayed as 4.00.
+        val result = minimumNextGrade(listOf(4.496 to 1.0), 4.25, 1.0)
+        assertEquals("4,01", formatMinimum(result))
+    }
+
+    @Test fun exactGradeAndLargeWeightsAreHandledAsDecimals() {
+        assertEquals("6,00", formatMinimum(minimumNextGrade(listOf(2.0 to 0.3), 4.0, 0.3)))
+        assertEquals("4,00", formatMinimum(minimumNextGrade(listOf(4.0 to 1e308), 4.0, 1e-308)))
+    }
+
+    @Test fun targetPointsOnlyRoundUpAndNeverExceedMaximum() {
+        assertEquals("66,67", formatMinimum(minimumPointsForGrade(4.3332, 1.0, 6.0, 100.0)))
+        assertEquals("37,50", formatMinimum(minimumPointsForGrade(4.0, 1.0, 5.0, 50.0)))
+        assertEquals("12,345", formatMinimum(minimumPointsForGrade(6.0, 1.0, 6.0, 12.345)))
     }
 }
