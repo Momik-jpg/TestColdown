@@ -1,6 +1,7 @@
 """Smoke-test one fictional exam on the workflow's disposable Android emulator."""
 
 import re
+import struct
 import subprocess
 import sys
 import time
@@ -129,6 +130,35 @@ def find_exam_by_scrolling(title):
     raise RuntimeError("The second fictional exam was not found after scrolling the list")
 
 
+def editor_at_rotation(rotation):
+    def read(root):
+        if root.get("rotation") != str(rotation):
+            return None
+        return text_node(root, "Abbrechen")
+    return read
+
+
+def check_draft_across_rotation(output):
+    adb("shell", "wm", "user-rotation", "lock", "1")
+    wait_for(editor_at_rotation(1), "the unsaved editor after rotating to landscape")
+    landscape = output / "testcoldown-draft-landscape.png"
+    screenshot(landscape)
+    width, height = struct.unpack(">II", landscape.read_bytes()[16:24])
+    if width <= height:
+        raise RuntimeError("Android reported landscape without a landscape-sized screenshot")
+
+    adb("shell", "wm", "user-rotation", "lock", "0")
+
+    def restored(root):
+        if editor_at_rotation(0)(root) is None:
+            return None
+        return text_node(root, LARGE_TITLE)
+
+    wait_for(restored, "the unsaved fictional title after rotating back to portrait")
+    screenshot(output / "testcoldown-draft-restored.png")
+    print("The unsaved draft remained open in landscape and retained its title on return to portrait.")
+
+
 def large_text_overview(root):
     exam = text_node(root, TITLE)
     add = text_node(root, "Neue Prüfung")
@@ -181,6 +211,7 @@ def main():
     adb("shell", "input", "text", LARGE_TITLE)
     wait_for(lambda x: text_node(x, LARGE_TITLE), "the typed title at maximum text size")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    check_draft_across_rotation(output)
     tap(wait_for(lambda x: text_node(x, "Speichern"), "the enabled Save action at maximum text size"))
     def overview_after_second_exam(root):
         if text_node(root, "Abbrechen") is not None:
