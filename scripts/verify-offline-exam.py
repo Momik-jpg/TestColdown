@@ -9,6 +9,7 @@ from pathlib import Path
 
 PKG = "com.andrin.examcountdown"
 TITLE = "CIProbeMathe"
+LARGE_TITLE = "CIProbeBio"
 DUMP = "/sdcard/testcoldown-ci-window.xml"
 
 
@@ -100,6 +101,34 @@ def screenshot(path):
         subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=png, check=True, timeout=20)
 
 
+def bounds(node):
+    values = tuple(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+    if len(values) != 4 or values[2] <= values[0] or values[3] <= values[1]:
+        return None
+    return values
+
+
+def find_exam_by_scrolling(title):
+    for _ in range(8):
+        root = wait_for(lambda current: current, "the exam list while scrolling")
+        found = text_node(root, title)
+        if found is not None and bounds(found) is not None:
+            return found
+        containers = [
+            box for node in root.iter("node")
+            if node.get("package") == PKG and node.get("scrollable") == "true"
+            if (box := bounds(node)) is not None and box[3] - box[1] > 90
+        ]
+        if not containers:
+            raise RuntimeError("No vertical app list is available to look for the saved exam")
+        x0, y0, x1, y1 = max(containers, key=lambda box: box[3] - box[1])
+        middle = (x0 + x1) // 2
+        height = y1 - y0
+        adb("shell", "input", "swipe", str(middle), str(y0 + height * 4 // 5),
+            str(middle), str(y0 + height // 5), "450")
+    raise RuntimeError("The second fictional exam was not found after scrolling the list")
+
+
 def large_text_overview(root):
     exam = text_node(root, TITLE)
     add = text_node(root, "Neue Prüfung")
@@ -147,6 +176,24 @@ def main():
     )
     screenshot(output / "testcoldown-max-text-editor.png")
     print("Verified the same offline exam and opened the Add editor at Android 14's 200% text setting.")
+
+    tap(wait_for(visible_exam_input, "the title field at maximum text size"))
+    adb("shell", "input", "text", LARGE_TITLE)
+    wait_for(lambda x: text_node(x, LARGE_TITLE), "the typed title at maximum text size")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    tap(wait_for(lambda x: text_node(x, "Speichern"), "the enabled Save action at maximum text size"))
+    def overview_after_second_exam(root):
+        if text_node(root, "Abbrechen") is not None:
+            return None
+        new_exam = text_node(root, LARGE_TITLE)
+        return new_exam if new_exam is not None else text_node(root, TITLE)
+
+    wait_for(overview_after_second_exam, "the overview after saving at maximum text size")
+    restart()
+    wait_for(overview_after_second_exam, "the overview after a second restart at maximum text size")
+    find_exam_by_scrolling(LARGE_TITLE)
+    screenshot(output / "testcoldown-max-text-persisted.png")
+    print("Created another fictional exam at 200% and found it after restart using the real scrolling list.")
 
 
 if __name__ == "__main__":
