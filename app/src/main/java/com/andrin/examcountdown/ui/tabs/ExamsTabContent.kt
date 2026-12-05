@@ -3,7 +3,6 @@ package com.andrin.examcountdown.ui.tabs
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -119,6 +118,7 @@ fun ExamsTabContent(
         filterExams(exams, searchDetails, filters, now)
     }
     val nextExam = remember(filteredExams, now) { nextUpcomingExam(filteredExams, now) }
+    val nextOverall = remember(exams, now) { nextUpcomingExam(exams, now) }
     val listExams = remember(filteredExams, nextExam) {
         val heroId = nextExam?.id ?: return@remember filteredExams
         filteredExams.filterNot { it.id == heroId }
@@ -217,8 +217,21 @@ fun ExamsTabContent(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item("study-world") {
-            Column {
             StudyWorldHeader("Deine Prüfungen", "Termine finden und Lernen planen", illustrated = false)
+        }
+        nextExam?.let { exam ->
+            item("next-exam-${exam.id}") {
+                NextExamHero(
+                    sectionTitle = examSpotlightHeading(exam, nextOverall),
+                    exam = exam,
+                    presentation = examPresentations[exam.id] ?: buildExamPresentation(exam),
+                    now = now,
+                    onPlanStudy = { onEvent(ExamsTabEvent.PlanStudy(exam)) },
+                    onDelete = { onEvent(ExamsTabEvent.DeleteExam(exam)) }
+                )
+            }
+        }
+        item("exam-filters") {
             ExamSearchAndFilterCard(
                 resultCount = filteredExams.size,
                 query = filters.query,
@@ -234,18 +247,6 @@ fun ExamsTabContent(
                 onSortModeSelected = { filters = filters.copy(sort = it) },
                 onReset = { filters = ExamFilters() }
             )
-            }
-        }
-        nextExam?.let { exam ->
-            item("next-exam-${exam.id}") {
-                NextExamHero(
-                    exam = exam,
-                    presentation = examPresentations[exam.id] ?: buildExamPresentation(exam),
-                    now = now,
-                    onPlanStudy = { onEvent(ExamsTabEvent.PlanStudy(exam)) },
-                    onDelete = { onEvent(ExamsTabEvent.DeleteExam(exam)) }
-                )
-            }
         }
         if (showSetupGuide) {
             item("setup-guide") {
@@ -305,7 +306,9 @@ fun ExamsTabContent(
                         shape = MaterialTheme.shapes.large
                     ) {
                         Text(
-                            text = "Keine weiteren Prüfungen im aktuellen Filter.",
+                            text = if (filters.query.isNotBlank() || filters.subject != SUBJECT_FILTER_ALL ||
+                                filters.window != ExamWindowFilter.ALL
+                            ) "Keine weiteren Prüfungen im aktuellen Filter." else "Keine weiteren Prüfungen.",
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
