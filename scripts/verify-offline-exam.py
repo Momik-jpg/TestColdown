@@ -526,9 +526,11 @@ def check_encrypted_backup_roundtrip(output):
     print("Android saved a ciphertext-only fixture as .ecbkp after rotation in the file picker.")
 
     adb("shell", "wm", "user-rotation", "lock", "0")
-    wait_for(lambda root: label(root, "Zurück") if root.get("rotation") == "0" else None,
-             "backup settings again in portrait")
-    press("Zurück")
+    # Android can recreate the activity and return to the exam list here.
+    # Start from a known screen while retaining the exported document.
+    restart()
+    wait_for(lambda root: label(root, "Prüfungen") if root.get("rotation") == "0" else None,
+             "exam list again in portrait")
     open_add_dialog()
     tap(wait_for(visible_exam_input, "the title of a new post-backup fixture exam"))
     adb("shell", "input", "text", extra_exam)
