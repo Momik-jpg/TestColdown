@@ -20,7 +20,6 @@ import kotlinx.coroutines.launch
 
 object ExamReminderScheduler {
     private const val WORK_PREFIX = "exam-reminder-"
-    private const val SNOOZE_WORK_PREFIX = "exam-reminder-snooze-"
 
     suspend fun scheduleExamReminder(
         context: Context,
@@ -41,10 +40,9 @@ object ExamReminderScheduler {
         triggers.forEachIndexed { index, trigger ->
             if (trigger.triggerAtMillis <= now) return@forEachIndexed
 
+            // The worker reads the current title and room from storage.
             val inputData = Data.Builder()
                 .putString(ExamReminderWorker.KEY_EXAM_ID, exam.id)
-                .putString(ExamReminderWorker.KEY_TITLE, exam.title)
-                .putString(ExamReminderWorker.KEY_LOCATION, exam.location)
                 .putLong(ExamReminderWorker.KEY_STARTS_AT, exam.startsAtEpochMillis)
                 .putString(ExamReminderWorker.KEY_REMINDER_LABEL, trigger.label)
                 .build()
@@ -67,6 +65,14 @@ object ExamReminderScheduler {
         WorkManager.getInstance(context).cancelAllWorkByTag(workTag(examId))
     }
 
+    fun clearStoredExamReminders(context: Context, examId: String) {
+        cancelExamReminder(context, examId)
+        // Keep deliberate snoozes through ordinary rescheduling, but cancel even
+        // legacy untagged snoozes when their exam or reminder is replaced.
+        WorkManager.getInstance(context).cancelUniqueWork(snoozeWorkName(examId))
+        ExamNotificationManager.dismissReminder(context, examId)
+    }
+
     fun syncFromStoredExams(context: Context) {
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
             val repository = ExamRepository(context.applicationContext)
@@ -85,8 +91,6 @@ object ExamReminderScheduler {
     fun scheduleSnoozeReminder(
         context: Context,
         examId: String,
-        title: String,
-        location: String?,
         startsAtMillis: Long,
         delayMinutes: Long = 10L
     ) {
@@ -96,8 +100,6 @@ object ExamReminderScheduler {
 
         val inputData = Data.Builder()
             .putString(ExamReminderWorker.KEY_EXAM_ID, examId)
-            .putString(ExamReminderWorker.KEY_TITLE, title)
-            .putString(ExamReminderWorker.KEY_LOCATION, location)
             .putLong(ExamReminderWorker.KEY_STARTS_AT, startsAtMillis)
             .putString(ExamReminderWorker.KEY_REMINDER_LABEL, "Erneut in ${delay} Min")
             .build()
@@ -108,7 +110,7 @@ object ExamReminderScheduler {
             .build()
 
         WorkManager.getInstance(context).enqueueUniqueWork(
-            "$SNOOZE_WORK_PREFIX$examId",
+            snoozeWorkName(examId),
             ExistingWorkPolicy.REPLACE,
             request
         )
@@ -138,14 +140,7 @@ object ExamReminderScheduler {
             )
         }
 
-        val leadTimes = buildList {
-            addAll(exam.reminderLeadTimesMinutes)
-            exam.reminderMinutesBefore?.let { add(it) }
-        }
-            .map { it.coerceAtLeast(0L) }
-            .filter { it > 0L }
-            .distinct()
-            .sorted()
+        val leadTimes = exam.normalizedReminderLeadTimes()
 
         leadTimes.forEach { minutes ->
             val triggerAt = exam.startsAtEpochMillis - minutes * 60_000L
