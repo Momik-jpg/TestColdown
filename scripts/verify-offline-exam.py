@@ -109,11 +109,12 @@ def bounds(node):
     return values
 
 
-def find_exam_by_scrolling(title):
+def find_exam_by_scrolling(title, min_height=1):
     for _ in range(8):
         root = wait_for(lambda current: current, "the exam list while scrolling")
         found = text_node(root, title)
-        if found is not None and bounds(found) is not None:
+        title_bounds = bounds(found) if found is not None else None
+        if title_bounds is not None and title_bounds[3] - title_bounds[1] >= min_height:
             return found
         containers = [
             box for node in root.iter("node")
@@ -141,6 +142,7 @@ def editor_at_rotation(rotation):
 def check_draft_across_rotation(output):
     adb("shell", "wm", "user-rotation", "lock", "1")
     wait_for(editor_at_rotation(1), "the unsaved editor after rotating to landscape")
+    find_exam_by_scrolling(LARGE_TITLE, min_height=32)
     landscape = output / "testcoldown-draft-landscape.png"
     screenshot(landscape)
     width, height = struct.unpack(">II", landscape.read_bytes()[16:24])
@@ -156,7 +158,7 @@ def check_draft_across_rotation(output):
 
     wait_for(restored, "the unsaved fictional title after rotating back to portrait")
     screenshot(output / "testcoldown-draft-restored.png")
-    print("The unsaved draft remained open in landscape and retained its title on return to portrait.")
+    print("The unsaved title was reachable in landscape at 200% and retained on return to portrait.")
 
 
 def large_text_overview(root):
