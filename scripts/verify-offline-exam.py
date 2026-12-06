@@ -2,6 +2,7 @@
 
 import json
 import re
+import shlex
 import struct
 import subprocess
 import sys
@@ -473,19 +474,46 @@ def check_encrypted_backup_roundtrip(output):
                 return name
         return None
 
-    name = wait_for(proposed_name, "the device's proposed encrypted backup filename")
+    proposed = wait_for(proposed_name, "the device's proposed encrypted backup filename")
     select_downloads()
+    screenshot(output / "testcoldown-encrypted-save-destination.png")
     press("Save", "SAVE", "Speichern", document=True)
     wait_for(lambda root: label(root, "Zurück"), "settings after writing the encrypted backup")
-    def exported_ciphertext(_root):
+
+    def exported_ciphertext(root):
+        for node in root.iter("node"):
+            message = node.get("text", "")
+            if message.startswith("Backup fehlgeschlagen:"):
+                raise AssertionError("Android reported a failed write for the fixture backup: " + message)
+        # The document provider may amend the suggested extension or choose a
+        # standard storage folder. Read only this synthetic app-generated filename.
+        files = set()
+        for folder in ("/sdcard/Download", "/sdcard/Documents"):
+            try:
+                matches = adb("shell", "find", folder, "-maxdepth", "3", "-type", "f",
+                              "-name", "'examcountdown-backup-*'").splitlines()
+            except subprocess.CalledProcessError:
+                continue
+            for candidate in matches:
+                filename = Path(candidate).name
+                if filename in (proposed, proposed + ".json") and candidate.startswith(folder + "/"):
+                    files.add(candidate)
+        if len(files) > 1:
+            raise AssertionError("The fixture export appeared at more than one storage path.")
+        if not files:
+            return None
+        filename = files.pop()
         try:
-            return adb("shell", "cat", f"/sdcard/Download/{name}").strip() or None
+            contents = adb("shell", "cat", shlex.quote(filename)).strip()
         except subprocess.CalledProcessError:
             return None
+        return (Path(filename).name, contents) if contents else None
 
-    payload = wait_for(exported_ciphertext, "the app's encrypted backup in Downloads")
+    name, payload = wait_for(exported_ciphertext, "the app's encrypted fixture in local document storage")
     if not payload.startswith("ECBKP1:") or "CIProbeBackupRestore" in payload:
         raise AssertionError("The app did not create a ciphertext-only fixture archive.")
+    print("Android saved a ciphertext-only fixture; the app-proposed filename was retained:",
+          name == proposed)
 
     press("Zurück")
     open_add_dialog()
@@ -499,7 +527,7 @@ def check_encrypted_backup_roundtrip(output):
     restart()
     find_exam_by_scrolling("2 Prüfungen")
     settings_action("Sicherung importieren", "importieren")
-    document_file = lambda root: label(root, name, document=True)
+    document_file = lambda root: label(root, name, proposed, document=True)
     if document_file(tree()) is None:
         select_downloads()
     tap(wait_for(document_file, "the encrypted backup produced by the app"))
