@@ -706,7 +706,7 @@ class ExamRepository(
             preferences[syncIntervalMinutesKey] = normalizeSyncIntervalMinutes(backup.syncIntervalMinutes)
             preferences[showSyncStatusStripKey] = backup.showSyncStatusStrip
             syncMetadataStore.clearSyncMetadata(preferences)
-            preferences.remove(lastSeenVersionKey)
+            // Release notes are local to this installation, not part of the backup.
         }
         return backup
     }
