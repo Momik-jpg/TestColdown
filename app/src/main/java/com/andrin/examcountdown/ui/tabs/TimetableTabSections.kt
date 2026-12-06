@@ -60,7 +60,6 @@ import androidx.compose.ui.unit.dp
 import com.andrin.examcountdown.model.TimetableChangeEntry
 import com.andrin.examcountdown.model.TimetableChangeType
 import com.andrin.examcountdown.model.TimetableLesson
-import com.andrin.examcountdown.util.SchoolTime
 import com.andrin.examcountdown.util.formatCompactDay
 import com.andrin.examcountdown.util.formatDayHeader
 import com.andrin.examcountdown.util.formatExamDateShort
@@ -173,12 +172,12 @@ private fun formatTimetableChangeDescription(change: TimetableChangeEntry): Stri
 @Composable
 internal fun TimetableWeekGrid(
     groupedLessons: Map<LocalDate, List<TimetableLessonBlock>>,
+    today: LocalDate,
     weekOffset: Int,
     onWeekOffsetChange: (Int) -> Unit
 ) {
-    val schoolZone = remember { ZoneId.of("Europe/Zurich") }
-    val weekStart = remember(weekOffset) {
-        LocalDate.now(schoolZone)
+    val weekStart = remember(weekOffset, today) {
+        today
             .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
             .plusWeeks(weekOffset.toLong())
     }
@@ -187,10 +186,10 @@ internal fun TimetableWeekGrid(
     }
     val weekScroll = rememberScrollState()
     val density = LocalDensity.current
-    LaunchedEffect(weekStart, density, weekdays.size) {
-        val dayIndex = if (weekOffset == 0) {
-            (LocalDate.now(schoolZone).dayOfWeek.value - 1).coerceIn(0, weekdays.lastIndex)
-        } else 0
+    val dayIndex = if (weekOffset == 0) {
+        (today.dayOfWeek.value - 1).coerceIn(0, weekdays.lastIndex)
+    } else 0
+    LaunchedEffect(weekStart, density, dayIndex) {
         weekScroll.scrollTo(with(density) { (dayIndex * 184).dp.roundToPx() })
     }
 
@@ -449,10 +448,8 @@ internal fun WeekGridLessonRow(lesson: TimetableLessonBlock) {
 
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-internal fun TimetableLessonCard(lesson: TimetableLessonBlock) {
+internal fun TimetableLessonCard(lesson: TimetableLessonBlock, isCurrent: Boolean) {
     val isCancelled = lesson.isCancelledSlot
-    val nowMillis = SchoolTime.nowMillis()
-    val isCurrent = !isCancelled && nowMillis in lesson.startsAtEpochMillis until lesson.endsAtEpochMillis
     val cardColor = when {
         isCancelled -> MaterialTheme.colorScheme.errorContainer
         isCurrent -> MaterialTheme.colorScheme.primaryContainer
@@ -729,11 +726,11 @@ internal fun filterTimetableBlocks(
     lessons: List<TimetableLessonBlock>,
     filter: TimetableFilter,
     schoolZone: ZoneId,
-    query: String = ""
+    query: String = "",
+    today: LocalDate = LocalDate.now(schoolZone)
 ): List<TimetableLessonBlock> {
     if (lessons.isEmpty()) return emptyList()
 
-    val today = LocalDate.now(schoolZone)
     val normalized = query.trim().lowercase(Locale.ROOT)
     return lessons.filter { lesson ->
         val matchesQuery = normalized.isEmpty() || listOf(formatLessonDisplayTitle(lesson.title),

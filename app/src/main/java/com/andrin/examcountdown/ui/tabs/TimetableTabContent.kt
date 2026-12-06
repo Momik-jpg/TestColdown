@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -52,6 +53,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import com.andrin.examcountdown.ui.StudyWorldHeader
 import com.andrin.examcountdown.ui.StudyScene
 import com.andrin.examcountdown.ui.AppTextField
@@ -153,13 +159,35 @@ fun TimetableTabContent(
     val mergedLessons = remember(lessonsWithCancelledSlots) {
         mergeConsecutiveLessons(lessonsWithCancelledSlots)
     }
-    val schoolZone = remember { ZoneId.of("Europe/Zurich") }
-    val filteredLessons = remember(mergedLessons, selectedFilter, query) {
+    val schoolZone = SchoolTime.schoolZone
+    val boundaries = remember(mergedLessons) {
+        mergedLessons.asSequence()
+            .filterNot { it.isCancelledSlot }
+            .flatMap { sequenceOf(it.startsAtEpochMillis, it.endsAtEpochMillis) }
+            .distinct().sorted().toList()
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val nowMillis by produceState(SchoolTime.nowMillis(), boundaries, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                val current = SchoolTime.nowMillis()
+                value = current
+                val nextMidnight = Instant.ofEpochMilli(current).atZone(schoolZone)
+                    .toLocalDate().plusDays(1).atStartOfDay(schoolZone).toInstant().toEpochMilli()
+                val nextLessonBoundary = boundaries.firstOrNull { it > current } ?: nextMidnight
+                // Refresh at transitions, but also re-read the wall clock periodically.
+                delay((minOf(nextLessonBoundary, nextMidnight) - current).coerceIn(1L, 60_000L))
+            }
+        }
+    }
+    val today = remember(nowMillis) { Instant.ofEpochMilli(nowMillis).atZone(schoolZone).toLocalDate() }
+    val filteredLessons = remember(mergedLessons, selectedFilter, query, today) {
         filterTimetableBlocks(
             lessons = mergedLessons,
             filter = selectedFilter,
             schoolZone = schoolZone,
-            query = query
+            query = query,
+            today = today
         )
     }
     val grouped = remember(filteredLessons) {
@@ -171,8 +199,7 @@ fun TimetableTabContent(
             }
             .toSortedMap()
     }
-    val todayChanges = remember(changes) {
-        val today = LocalDate.now(schoolZone)
+    val todayChanges = remember(changes, today) {
         changes.filter { entry ->
             Instant.ofEpochMilli(entry.changedAtEpochMillis)
                 .atZone(schoolZone)
@@ -180,7 +207,6 @@ fun TimetableTabContent(
                 entry.changeType != TimetableChangeType.ADDED
         }
     }
-    val nowMillis = SchoolTime.nowMillis()
     val activeLesson = remember(filteredLessons, nowMillis) {
         filteredLessons.firstOrNull { lesson ->
             !lesson.isCancelledSlot &&
@@ -297,6 +323,7 @@ fun TimetableTabContent(
             item(key = "week-grid") {
                 TimetableWeekGrid(
                     groupedLessons = grouped,
+                    today = today,
                     weekOffset = weekOffset,
                     onWeekOffsetChange = { weekOffset = it }
                 )
@@ -332,7 +359,11 @@ fun TimetableTabContent(
                 }
 
                 items(items = dayLessons, key = { it.id }) { lesson ->
-                    TimetableLessonCard(lesson = lesson)
+                    TimetableLessonCard(
+                        lesson = lesson,
+                        isCurrent = !lesson.isCancelledSlot &&
+                            nowMillis in lesson.startsAtEpochMillis until lesson.endsAtEpochMillis
+                    )
                 }
             }
         }
