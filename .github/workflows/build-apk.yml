@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "qa/review-all-63-76" ]
   pull_request:
   workflow_dispatch:
 
@@ -101,7 +101,7 @@ jobs:
 
   smoke-debug-apk:
     needs: build-debug-apk
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.head_ref == 'ci/debug-apk-provenance' && github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/qa/review-all-63-76') || (github.event_name == 'pull_request' && github.head_ref == 'ci/debug-apk-provenance' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
