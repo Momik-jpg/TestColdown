@@ -169,9 +169,30 @@ def check_draft_across_rotation(output):
         raise RuntimeError("The Android software keyboard did not open in landscape.")
     adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
     adb("shell", "input", "text", "Plus")
+
+    def editing_without_clipped_heading(root):
+        if any(n.get("text") == "Neue Prüfung" for n in root.iter("node")):
+            return None
+        node = text_node(root, LANDSCAPE_TITLE)
+        box = bounds(node) if node is not None else None
+        return node if box and box[3] - box[1] >= 32 else None
+
+    wait_for(editing_without_clipped_heading, "the unobscured title field while the landscape keyboard is open")
     screenshot(output / "testcoldown-landscape-keyboard.png")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     find_exam_by_scrolling(LANDSCAPE_TITLE, min_height=32)
+
+    def restored_heading(root):
+        if editor_at_rotation(1)(root) is None:
+            return None
+        for node in root.iter("node"):
+            if node.get("text") == "Neue Prüfung":
+                box = bounds(node)
+                if box and box[1] >= 24 and box[3] - box[1] >= 25:
+                    return node
+        return None
+
+    wait_for(restored_heading, "the full dialog heading after dismissing the keyboard")
     screenshot(output / "testcoldown-landscape-edited.png")
 
     adb("shell", "wm", "user-rotation", "lock", "0")

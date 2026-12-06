@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
@@ -1783,6 +1785,7 @@ private fun PlanExamStudySessionsDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AddExamDialog(
     onDismiss: () -> Unit,
@@ -1893,7 +1896,10 @@ private fun AddExamDialog(
         onDismissRequest = onDismiss,
         modifier = if (landscape) Modifier.widthIn(max = 560.dp).fillMaxWidth(0.94f) else Modifier,
         properties = DialogProperties(usePlatformDefaultWidth = !landscape),
-        title = { Text("Neue Prüfung") },
+        title = {
+            // Keep the required field above the on-screen keyboard in short landscape.
+            if (!titleFirst || !WindowInsets.isImeVisible) Text("Neue Prüfung")
+        },
         text = {
             Column(
                 modifier = Modifier
