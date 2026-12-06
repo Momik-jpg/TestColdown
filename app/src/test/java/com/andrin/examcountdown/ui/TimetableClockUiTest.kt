@@ -82,6 +82,44 @@ class TimetableClockUiTest {
         }
     }
 
+    @Test fun compactBlockDoesNotMarkTheBreakAsAnActiveLesson() {
+        val date = LocalDate.of(2026, 12, 7)
+        fun at(hour: Int, minute: Int) = date.atTime(hour, minute).atZone(SchoolTime.schoolZone)
+            .toInstant().toEpochMilli()
+        val firstEnd = at(8, 45)
+        val secondStart = at(9, 0)
+        val clock = AtomicLong(firstEnd - 100)
+        SchoolTime.nowProvider = clock::get
+        try {
+            showLessons(listOf(
+                TimetableLesson("first", "Maths", "101", at(8, 0), firstEnd),
+                TimetableLesson("second", "Maths", "101", secondStart, at(9, 45))
+            ))
+            compose.onNodeWithText("Maths").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("2 Lektionen").assertIsDisplayed()
+            compose.onNodeWithText("Jetzt").assertIsDisplayed()
+
+            clock.set(firstEnd)
+            compose.mainClock.advanceTimeBy(240)
+            compose.onNodeWithText("Jetzt").assertDoesNotExist()
+
+            compose.onNodeWithText("Woche").performScrollTo().performClick()
+            compose.onNodeWithText("Nächste").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("09:00", substring = true).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Jetzt").assertDoesNotExist()
+
+            clock.set(secondStart - 100)
+            compose.mainClock.advanceTimeBy(60_240)
+            compose.onNodeWithText("Jetzt").assertDoesNotExist()
+            clock.set(secondStart)
+            compose.mainClock.advanceTimeBy(240)
+            compose.onNodeWithText("Jetzt").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Nächste").assertDoesNotExist()
+        } finally {
+            SchoolTime.resetNowProviderForTest()
+        }
+    }
+
     private fun showLessons(lessons: List<TimetableLesson>) {
         compose.setContent {
             ExamCountdownTheme {

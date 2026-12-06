@@ -304,8 +304,8 @@ internal fun TimetableChoiceChip(
 
 @Composable
 internal fun TimetableNowNextCard(
-    activeLesson: TimetableLessonBlock?,
-    upcomingLesson: TimetableLessonBlock?
+    activeLesson: TimetableLiveLesson?,
+    upcomingLesson: TimetableLiveLesson?
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -347,7 +347,7 @@ internal fun TimetableNowNextCard(
                 }
 
                 upcomingLesson?.let { lesson ->
-                    val lessonDay = Instant.ofEpochMilli(lesson.startsAtEpochMillis)
+                    val lessonDay = Instant.ofEpochMilli(lesson.interval.startsAtEpochMillis)
                         .atZone(ZoneId.of("Europe/Zurich"))
                         .toLocalDate()
                     TimetableNowNextLessonTile(
@@ -366,7 +366,7 @@ internal fun TimetableNowNextCard(
 @Composable
 private fun TimetableNowNextLessonTile(
     label: String,
-    lesson: TimetableLessonBlock,
+    lesson: TimetableLiveLesson,
     accentColor: Color,
     containerColor: Color,
     dateHint: String?
@@ -393,7 +393,7 @@ private fun TimetableNowNextLessonTile(
             }
             Text(
                 text = listOfNotNull(
-                    formatTimeRange(lesson.startsAtEpochMillis, lesson.endsAtEpochMillis),
+                    formatTimeRange(lesson.interval.startsAtEpochMillis, lesson.interval.endsAtEpochMillis),
                     room.takeIf { it.isNotBlank() }?.let { "Raum $it" },
                     dateHint
                 ).joinToString(" · "),
@@ -690,7 +690,8 @@ internal fun mergeConsecutiveLessons(
                 isMoved = current.isMoved || next.isMoved,
                 isLocationChanged = current.isLocationChanged || next.isLocationChanged,
                 isCancelledSlot = current.isCancelledSlot || next.isCancelledSlot,
-                lessonCount = current.lessonCount + 1
+                lessonCount = current.lessonCount + 1,
+                intervals = current.intervals + TimetableLessonInterval(next.startsAtEpochMillis, next.endsAtEpochMillis)
             )
         } else {
             result += current

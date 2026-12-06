@@ -94,6 +94,19 @@ internal enum class TimetableFilter(val title: String) {
     ONLY_ROOM_CHANGED("Raumwechsel")
 }
 
+internal data class TimetableLessonInterval(
+    val startsAtEpochMillis: Long,
+    val endsAtEpochMillis: Long
+) {
+    fun isActiveAt(nowMillis: Long): Boolean = nowMillis in startsAtEpochMillis until endsAtEpochMillis
+}
+
+internal data class TimetableLiveLesson(
+    val title: String,
+    val location: String?,
+    val interval: TimetableLessonInterval
+)
+
 internal data class TimetableLessonBlock(
     val id: String,
     val title: String,
@@ -104,7 +117,8 @@ internal data class TimetableLessonBlock(
     val isMoved: Boolean,
     val isLocationChanged: Boolean,
     val isCancelledSlot: Boolean,
-    val lessonCount: Int
+    val lessonCount: Int,
+    val intervals: List<TimetableLessonInterval> = listOf(TimetableLessonInterval(startsAtEpochMillis, endsAtEpochMillis))
 )
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
@@ -163,6 +177,7 @@ fun TimetableTabContent(
     val boundaries = remember(mergedLessons) {
         mergedLessons.asSequence()
             .filterNot { it.isCancelledSlot }
+            .flatMap { it.intervals.asSequence() }
             .flatMap { sequenceOf(it.startsAtEpochMillis, it.endsAtEpochMillis) }
             .distinct().sorted().toList()
     }
@@ -207,17 +222,21 @@ fun TimetableTabContent(
                 entry.changeType != TimetableChangeType.ADDED
         }
     }
-    val activeLesson = remember(filteredLessons, nowMillis) {
-        filteredLessons.firstOrNull { lesson ->
-            !lesson.isCancelledSlot &&
-                nowMillis in lesson.startsAtEpochMillis until lesson.endsAtEpochMillis
-        }
+    // A compact card can contain a break. The live overview uses individual lessons.
+    val visibleLiveLessons = remember(filteredLessons) {
+        filteredLessons.asSequence()
+            .filterNot { it.isCancelledSlot }
+            .flatMap { block ->
+                block.intervals.asSequence().map { TimetableLiveLesson(block.title, block.location, it) }
+            }
+            .sortedBy { it.interval.startsAtEpochMillis }
+            .toList()
     }
-    val upcomingLesson = remember(filteredLessons, nowMillis) {
-        filteredLessons.firstOrNull { lesson ->
-            !lesson.isCancelledSlot &&
-                lesson.startsAtEpochMillis > nowMillis
-        }
+    val activeLesson = remember(visibleLiveLessons, nowMillis) {
+        visibleLiveLessons.firstOrNull { it.interval.isActiveAt(nowMillis) }
+    }
+    val upcomingLesson = remember(visibleLiveLessons, nowMillis) {
+        visibleLiveLessons.firstOrNull { it.interval.startsAtEpochMillis > nowMillis }
     }
 
     LazyColumn(
@@ -362,7 +381,7 @@ fun TimetableTabContent(
                     TimetableLessonCard(
                         lesson = lesson,
                         isCurrent = !lesson.isCancelledSlot &&
-                            nowMillis in lesson.startsAtEpochMillis until lesson.endsAtEpochMillis
+                            lesson.intervals.any { it.isActiveAt(nowMillis) }
                     )
                 }
             }
