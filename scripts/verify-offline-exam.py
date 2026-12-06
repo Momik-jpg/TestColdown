@@ -1,6 +1,7 @@
 """Smoke-test one fictional exam on the workflow's disposable Android emulator."""
 
 import re
+import struct
 import subprocess
 import sys
 import time
@@ -9,6 +10,9 @@ from pathlib import Path
 
 PKG = "com.andrin.examcountdown"
 TITLE = "CIProbeMathe"
+LARGE_TITLE = "CIProbeBio"
+LANDSCAPE_TITLE = LARGE_TITLE + "Plus"
+COMPACT_TITLE_LABEL = "Titel der neuen Prüfung"
 DUMP = "/sdcard/testcoldown-ci-window.xml"
 
 
@@ -100,6 +104,107 @@ def screenshot(path):
         subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=png, check=True, timeout=20)
 
 
+def bounds(node):
+    values = tuple(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+    if len(values) != 4 or values[2] <= values[0] or values[3] <= values[1]:
+        return None
+    return values
+
+
+def find_exam_by_scrolling(title, min_height=1):
+    for _ in range(8):
+        root = wait_for(lambda current: current, "the exam list while scrolling")
+        found = text_node(root, title)
+        title_bounds = bounds(found) if found is not None else None
+        if title_bounds is not None and title_bounds[3] - title_bounds[1] >= min_height:
+            return found
+        containers = [
+            box for node in root.iter("node")
+            if node.get("package") == PKG and node.get("scrollable") == "true"
+            if (box := bounds(node)) is not None and box[3] - box[1] > 90
+        ]
+        if not containers:
+            raise RuntimeError("No vertical app list is available to look for the saved exam")
+        x0, y0, x1, y1 = max(containers, key=lambda box: box[3] - box[1])
+        middle = (x0 + x1) // 2
+        height = y1 - y0
+        adb("shell", "input", "swipe", str(middle), str(y0 + height * 4 // 5),
+            str(middle), str(y0 + height // 5), "450")
+    raise RuntimeError("The second fictional exam was not found after scrolling the list")
+
+
+def editor_at_rotation(rotation):
+    def read(root):
+        if root.get("rotation") != str(rotation):
+            return None
+        return text_node(root, "Abbrechen")
+    return read
+
+
+def check_draft_across_rotation(output):
+    adb("shell", "wm", "user-rotation", "lock", "1")
+    wait_for(editor_at_rotation(1), "the unsaved editor after rotating to landscape")
+    find_exam_by_scrolling(LARGE_TITLE, min_height=32)
+    landscape = output / "testcoldown-draft-landscape.png"
+    screenshot(landscape)
+    width, height = struct.unpack(">II", landscape.read_bytes()[16:24])
+    if width <= height:
+        raise RuntimeError("Android reported landscape without a landscape-sized screenshot")
+
+    def title_field(root):
+        node = text_node(root, LARGE_TITLE)
+        if node is not None and node.get("class") == "android.widget.EditText":
+            return node
+        return None
+
+    # Prove the landscape field accepts edits with the actual software keyboard.
+    adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
+    tap(wait_for(title_field, "the landscape title field"))
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        status = adb("shell", "dumpsys", "input_method")
+        if re.search(r"\bmInputShown=true\b", status):
+            break
+        time.sleep(0.5)
+    else:
+        raise RuntimeError("The Android software keyboard did not open in landscape.")
+    adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
+    adb("shell", "input", "text", "Plus")
+
+    def editing_without_clipped_heading(root):
+        if text_node(root, COMPACT_TITLE_LABEL) is None:
+            return None
+        node = text_node(root, LANDSCAPE_TITLE)
+        box = bounds(node) if node is not None else None
+        return node if box and box[3] - box[1] >= 32 else None
+
+    wait_for(editing_without_clipped_heading, "the unobscured title field while the landscape keyboard is open")
+    screenshot(output / "testcoldown-landscape-keyboard.png")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find_exam_by_scrolling(LANDSCAPE_TITLE, min_height=32)
+
+    wait_for(lambda root: text_node(root, COMPACT_TITLE_LABEL) if editor_at_rotation(1)(root) is not None else None,
+             "the labelled compact field with the keyboard closed")
+    screenshot(output / "testcoldown-landscape-edited.png")
+
+    adb("shell", "wm", "user-rotation", "lock", "0")
+
+    def restored(root):
+        if editor_at_rotation(0)(root) is None:
+            return None
+        if not any(n.get("text") == "Neue Prüfung" for n in root.iter("node")):
+            return None
+        return text_node(root, LANDSCAPE_TITLE)
+
+    wait_for(restored, "the portrait heading and edited fictional title after rotating back")
+    screenshot(output / "testcoldown-draft-restored.png")
+    print("The real landscape keyboard edited the draft at 200%; the new title survived rotation.")
+
+    adb("shell", "wm", "user-rotation", "lock", "1")
+    wait_for(editor_at_rotation(1), "the edited draft before saving in landscape")
+    find_exam_by_scrolling(LANDSCAPE_TITLE, min_height=32)
+
+
 def large_text_overview(root):
     exam = text_node(root, TITLE)
     add = text_node(root, "Neue Prüfung")
@@ -147,6 +252,28 @@ def main():
     )
     screenshot(output / "testcoldown-max-text-editor.png")
     print("Verified the same offline exam and opened the Add editor at Android 14's 200% text setting.")
+
+    tap(wait_for(visible_exam_input, "the title field at maximum text size"))
+    adb("shell", "input", "text", LARGE_TITLE)
+    wait_for(lambda x: text_node(x, LARGE_TITLE), "the typed title at maximum text size")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    check_draft_across_rotation(output)
+    tap(wait_for(lambda x: text_node(x, "Speichern"), "the Save action in landscape at maximum text size"))
+    wait_for(lambda x: text_node(x, "Neue Prüfung") if text_node(x, "Abbrechen") is None else None,
+             "the landscape overview after saving")
+    adb("shell", "wm", "user-rotation", "lock", "0")
+    def overview_after_second_exam(root):
+        if text_node(root, "Abbrechen") is not None:
+            return None
+        new_exam = text_node(root, LANDSCAPE_TITLE)
+        return new_exam if new_exam is not None else text_node(root, TITLE)
+
+    wait_for(overview_after_second_exam, "the overview after saving at maximum text size")
+    restart()
+    wait_for(overview_after_second_exam, "the overview after a second restart at maximum text size")
+    find_exam_by_scrolling(LANDSCAPE_TITLE)
+    screenshot(output / "testcoldown-max-text-persisted.png")
+    print("Saved the landscape edit at 200% and found the exact title after restarting offline.")
 
 
 if __name__ == "__main__":
