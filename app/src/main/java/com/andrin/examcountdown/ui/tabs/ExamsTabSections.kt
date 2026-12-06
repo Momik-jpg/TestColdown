@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Schedule
@@ -80,11 +81,9 @@ internal fun ExamInsightsCard(
     visibleCount: Int,
     now: Long
 ) {
-    val in7Days = now + 7L * 24L * 60L * 60L * 1000L
-    val in30Days = now + 30L * 24L * 60L * 60L * 1000L
-    val examsNext7 = exams.count { it.startsAtEpochMillis in now..in7Days }
-    val examsNext30 = exams.count { it.startsAtEpochMillis in now..in30Days }
+    val workload = remember(exams, now) { examWorkload(exams, now) }
     val subjectCount = exams.mapNotNull { it.subject?.trim()?.takeIf(String::isNotBlank) }.distinct().size
+    val subjectCountLabel = if (subjectCount == 1) "1 Fach" else "$subjectCount Fächer"
 
     Card(
         shape = MaterialTheme.shapes.large,
@@ -108,7 +107,7 @@ internal fun ExamInsightsCard(
             )
 
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val metrics = listOf("Sichtbar" to visibleCount, "7 Tage" to examsNext7, "30 Tage" to examsNext30)
+                val metrics = listOf("Sichtbar" to visibleCount, "7 Tage" to workload.next7, "30 Tage" to workload.next30)
                 if (maxWidth / LocalDensity.current.fontScale < 240.dp) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         metrics.forEach { (label, value) ->
@@ -124,7 +123,7 @@ internal fun ExamInsightsCard(
                 }
             }
             Text(
-                text = "Fächer mit Prüfungen: $subjectCount",
+                text = "7 und 30 Tage: gesamter Kalender · $subjectCountLabel",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -350,6 +349,7 @@ internal fun ExamCollisionOverviewCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ExamSearchAndFilterCard(
     resultCount: Int,
@@ -419,8 +419,11 @@ internal fun ExamSearchAndFilterCard(
                 onReset = onReset
             )
             if (activeCount > 0) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     if (query.isNotBlank()) ActiveFilterChip("Suche: ${query.trim()}") { onQueryChange("") }
                     if (selectedSubject != SUBJECT_FILTER_ALL) ActiveFilterChip(selectedSubject) {
                         onSubjectSelected(SUBJECT_FILTER_ALL)
@@ -530,11 +533,20 @@ internal fun NoExamResultsCard(
 }
 
 @Composable
+private fun EditExamButton(title: String, onClick: () -> Unit) {
+    FilledTonalIconButton(onClick = onClick) {
+        Icon(Icons.Outlined.Edit, contentDescription = "Prüfung «$title» bearbeiten")
+    }
+}
+
+@Composable
 internal fun NextExamHero(
+    sectionTitle: String,
     exam: Exam,
     presentation: ExamPresentation,
     now: Long,
     onPlanStudy: () -> Unit,
+    onEdit: (() -> Unit)?,
     onDelete: () -> Unit
 ) {
     Card(
@@ -559,12 +571,13 @@ internal fun NextExamHero(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Nächste Prüfung",
+                        text = sectionTitle,
                         style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.tertiary,
+                        color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).semantics { heading() }
                     )
+                    if (onEdit != null) EditExamButton(presentation.title, onEdit)
                     FilledTonalIconButton(
                         onClick = onDelete,
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
@@ -574,7 +587,7 @@ internal fun NextExamHero(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Delete,
-                            contentDescription = "Prüfung löschen"
+                            contentDescription = "Prüfung «${presentation.title}» löschen"
                         )
                     }
                 }
@@ -587,7 +600,7 @@ internal fun NextExamHero(
                             text = "Fach: $subject",
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                 }
@@ -733,6 +746,7 @@ internal fun ExamCard(
     now: Long,
     collisions: List<ExamCollision>,
     onPlanStudy: () -> Unit,
+    onEdit: (() -> Unit)?,
     onDelete: () -> Unit
 ) {
     Card(
@@ -801,9 +815,10 @@ internal fun ExamCard(
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Schedule,
-                        contentDescription = "Lern-Sessions planen"
+                        contentDescription = "Lernzeit für «${presentation.title}» planen"
                     )
                 }
+                if (onEdit != null) EditExamButton(presentation.title, onEdit)
                 FilledTonalIconButton(
                     onClick = onDelete,
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
@@ -811,7 +826,10 @@ internal fun ExamCard(
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 ) {
-                    Icon(imageVector = Icons.Outlined.Delete, contentDescription = "Löschen")
+                    Icon(
+                        imageVector = Icons.Outlined.Delete,
+                        contentDescription = "Prüfung «${presentation.title}» löschen"
+                    )
                 }
             }
 

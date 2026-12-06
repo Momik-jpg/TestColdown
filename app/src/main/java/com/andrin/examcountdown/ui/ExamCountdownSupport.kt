@@ -5,9 +5,9 @@ import android.app.TimePickerDialog
 import android.content.Context
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
+import android.widget.Toast
 import com.andrin.examcountdown.model.Exam
 import com.andrin.examcountdown.model.TimetableLesson
-import com.andrin.examcountdown.util.formatCountdown
 import com.andrin.examcountdown.util.formatExamDate
 import com.andrin.examcountdown.util.formatExamDateShort
 import com.andrin.examcountdown.util.formatReminderLeadTime
@@ -16,7 +16,6 @@ import java.io.OutputStream
 import java.net.URI
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
-import java.util.Calendar
 
 internal data class ChangelogVersion(
     val versionName: String,
@@ -232,46 +231,6 @@ internal fun changelogTimeline(): List<ChangelogVersion> {
     )
 }
 
-internal fun buildExamsCsv(exams: List<Exam>): String {
-    val header = "Fach,Titel,Datum,Ort,Countdown"
-    val rows = exams
-        .sortedBy { it.startsAtEpochMillis }
-        .map { exam ->
-            listOf(
-                exam.subject.orEmpty(),
-                exam.title,
-                formatExamDate(exam.startsAtEpochMillis),
-                exam.location.orEmpty(),
-                formatCountdown(exam.startsAtEpochMillis)
-            ).joinToString(",") { csvEscape(it) }
-        }
-    return buildString {
-        appendLine(header)
-        rows.forEach { appendLine(it) }
-    }
-}
-
-internal fun buildTimetableCsv(lessons: List<TimetableLesson>): String {
-    val header = "Titel,Start,Ende,Uhrzeit,Ort,Verschoben,Raum geändert"
-    val rows = lessons
-        .sortedBy { it.startsAtEpochMillis }
-        .map { lesson ->
-            listOf(
-                lesson.title,
-                formatExamDateShort(lesson.startsAtEpochMillis),
-                formatExamDateShort(lesson.endsAtEpochMillis),
-                formatTimeRange(lesson.startsAtEpochMillis, lesson.endsAtEpochMillis),
-                lesson.location.orEmpty(),
-                if (lesson.isMoved) "Ja" else "Nein",
-                if (lesson.isLocationChanged) "Ja" else "Nein"
-            ).joinToString(",") { csvEscape(it) }
-        }
-    return buildString {
-        appendLine(header)
-        rows.forEach { appendLine(it) }
-    }
-}
-
 internal fun buildExamPdfLines(exams: List<Exam>): List<String> {
     if (exams.isEmpty()) return listOf("Keine Prüfungen vorhanden.")
     return exams.sortedBy { it.startsAtEpochMillis }.map { exam ->
@@ -289,11 +248,6 @@ internal fun buildTimetablePdfLines(lessons: List<TimetableLesson>): List<String
         }.joinToString(", ")
         "${lesson.title} | ${formatExamDateShort(lesson.startsAtEpochMillis)} ${formatTimeRange(lesson.startsAtEpochMillis, lesson.endsAtEpochMillis)}${lesson.location?.let { " | $it" }.orEmpty()}${if (flags.isNotBlank()) " | $flags" else ""}"
     }
-}
-
-private fun csvEscape(raw: String): String {
-    val normalized = raw.replace("\r", " ").replace("\n", " ")
-    return "\"${normalized.replace("\"", "\"\"")}\""
 }
 
 internal fun writeSimplePdf(
@@ -347,8 +301,11 @@ internal fun writeSimplePdf(
     }
 
     document.finishPage(page)
-    document.writeTo(outputStream)
-    document.close()
+    try {
+        document.writeTo(outputStream)
+    } finally {
+        document.close()
+    }
 }
 
 internal fun formatDurationMillis(durationMillis: Long): String {
@@ -643,35 +600,31 @@ internal fun openDateTimePicker(
     initialMillis: Long,
     onPicked: (Long) -> Unit
 ) {
-    val initial = Calendar.getInstance().apply { timeInMillis = initialMillis }
+    val initial = manualExamPickerDateTime(initialMillis)
 
     DatePickerDialog(
         context,
         { _, year, month, dayOfMonth ->
-            val selected = Calendar.getInstance().apply {
-                set(Calendar.YEAR, year)
-                set(Calendar.MONTH, month)
-                set(Calendar.DAY_OF_MONTH, dayOfMonth)
-                set(Calendar.HOUR_OF_DAY, initial.get(Calendar.HOUR_OF_DAY))
-                set(Calendar.MINUTE, initial.get(Calendar.MINUTE))
-            }
-
             TimePickerDialog(
                 context,
                 { _, hourOfDay, minute ->
-                    selected.set(Calendar.HOUR_OF_DAY, hourOfDay)
-                    selected.set(Calendar.MINUTE, minute)
-                    selected.set(Calendar.SECOND, 0)
-                    selected.set(Calendar.MILLISECOND, 0)
-                    onPicked(selected.timeInMillis)
+                    val selected = manualExamPickerSelection(initial, year, month + 1, dayOfMonth, hourOfDay, minute)
+                    if (selected == null) {
+                        Toast.makeText(
+                            context, "Diese Uhrzeit gibt es wegen der Zeitumstellung nicht. Wähle eine andere Uhrzeit.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    } else {
+                        onPicked(selected)
+                    }
                 },
-                initial.get(Calendar.HOUR_OF_DAY),
-                initial.get(Calendar.MINUTE),
+                initial.hour,
+                initial.minute,
                 true
             ).show()
         },
-        initial.get(Calendar.YEAR),
-        initial.get(Calendar.MONTH),
-        initial.get(Calendar.DAY_OF_MONTH)
+        initial.year,
+        initial.monthValue - 1,
+        initial.dayOfMonth
     ).show()
 }

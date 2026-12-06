@@ -1,5 +1,6 @@
 package com.andrin.examcountdown.reminder
 
+import android.app.NotificationManager
 import android.content.Context
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
@@ -9,8 +10,6 @@ import com.andrin.examcountdown.data.ExamRepository
 import com.andrin.examcountdown.data.QuietHoursConfig
 import com.andrin.examcountdown.model.Exam
 import com.andrin.examcountdown.worker.ExamReminderWorker
-import java.time.Instant
-import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -20,7 +19,6 @@ import kotlinx.coroutines.launch
 
 object ExamReminderScheduler {
     private const val WORK_PREFIX = "exam-reminder-"
-    private const val SNOOZE_WORK_PREFIX = "exam-reminder-snooze-"
 
     suspend fun scheduleExamReminder(
         context: Context,
@@ -67,6 +65,14 @@ object ExamReminderScheduler {
         WorkManager.getInstance(context).cancelAllWorkByTag(workTag(examId))
     }
 
+    fun clearStoredExamReminders(context: Context, examId: String) {
+        cancelExamReminder(context, examId)
+        // Keep deliberate snoozes through ordinary rescheduling, but cancel even
+        // legacy untagged snoozes when their exam or reminder is replaced.
+        WorkManager.getInstance(context).cancelUniqueWork(snoozeWorkName(examId))
+        context.getSystemService(NotificationManager::class.java)?.cancel(examId.hashCode())
+    }
+
     fun syncFromStoredExams(context: Context) {
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
             val repository = ExamRepository(context.applicationContext)
@@ -108,7 +114,7 @@ object ExamReminderScheduler {
             .build()
 
         WorkManager.getInstance(context).enqueueUniqueWork(
-            "$SNOOZE_WORK_PREFIX$examId",
+            snoozeWorkName(examId),
             ExistingWorkPolicy.REPLACE,
             request
         )
@@ -138,14 +144,7 @@ object ExamReminderScheduler {
             )
         }
 
-        val leadTimes = buildList {
-            addAll(exam.reminderLeadTimesMinutes)
-            exam.reminderMinutesBefore?.let { add(it) }
-        }
-            .map { it.coerceAtLeast(0L) }
-            .filter { it > 0L }
-            .distinct()
-            .sorted()
+        val leadTimes = exam.normalizedReminderLeadTimes()
 
         leadTimes.forEach { minutes ->
             val triggerAt = exam.startsAtEpochMillis - minutes * 60_000L
@@ -160,7 +159,10 @@ object ExamReminderScheduler {
                 val adjusted = adjustTriggerForQuietHours(
                     triggerAtMillis = trigger.triggerAtMillis,
                     examStartMillis = exam.startsAtEpochMillis,
-                    quietHours = quietHours
+                    enabled = quietHours.enabled,
+                    startMinutesOfDay = quietHours.startMinutesOfDay,
+                    endMinutesOfDay = quietHours.endMinutesOfDay,
+                    zone = ZoneId.systemDefault()
                 ) ?: return@mapNotNull null
                 trigger.copy(triggerAtMillis = adjusted)
             }
@@ -180,41 +182,5 @@ object ExamReminderScheduler {
             if (mins > 0L) add("$mins Min")
         }
         return "${parts.joinToString(" ")} vorher".trim()
-    }
-
-    private fun adjustTriggerForQuietHours(
-        triggerAtMillis: Long,
-        examStartMillis: Long,
-        quietHours: QuietHoursConfig
-    ): Long? {
-        if (!quietHours.enabled) return triggerAtMillis
-
-        val zone = ZoneId.systemDefault()
-        val dateTime = Instant.ofEpochMilli(triggerAtMillis).atZone(zone).toLocalDateTime()
-        val minuteOfDay = dateTime.hour * 60 + dateTime.minute
-
-        val start = quietHours.startMinutesOfDay.coerceIn(0, 24 * 60 - 1)
-        val end = quietHours.endMinutesOfDay.coerceIn(0, 24 * 60 - 1)
-        if (start == end) return triggerAtMillis
-
-        val isOvernight = start > end
-        val inQuiet = if (isOvernight) {
-            minuteOfDay >= start || minuteOfDay < end
-        } else {
-            minuteOfDay in start until end
-        }
-        if (!inQuiet) return triggerAtMillis
-
-        val quietEnd = if (isOvernight && minuteOfDay >= start) {
-            dateTime.toLocalDate().plusDays(1)
-                .atTime(end / 60, end % 60)
-        } else {
-            dateTime.toLocalDate()
-                .atTime(end / 60, end % 60)
-        }
-
-        val adjusted = quietEnd.atZone(zone).toInstant().toEpochMilli()
-        if (adjusted >= examStartMillis) return null
-        return adjusted
     }
 }

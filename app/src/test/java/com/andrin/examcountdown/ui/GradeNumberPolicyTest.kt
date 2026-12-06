@@ -10,10 +10,30 @@ class GradeNumberPolicyTest {
         assertEquals(5.25, parseGradeNumber("5.25")!!, 0.0)
     }
 
+    @Test fun acceptsSwissThousandsSeparatorsWithoutGuessingMalformedGroups() {
+        listOf("1'234.5", "1’234,5", "1 234,5", "1 234.5", "1 234.5").forEach {
+            assertEquals(1234.5, parseGradeNumber(it)!!, 0.0)
+        }
+        assertEquals(1_234_567.89, parseGradeNumber("1’234’567,89")!!, 0.0)
+        listOf("12'34", "1’00", "4 50", "1’234,5’0", "1,234.50").forEach {
+            assertNull(parseGradeNumber(it))
+        }
+        assertEquals(1.234, parseGradeNumber("1.234")!!, 0.0)
+        assertNull(parseSchoolGrade("1’000"))
+    }
+
     @Test fun rejectsInvalidAndNonFiniteNumbers() {
         listOf("", "fünf", "NaN", "Infinity", "-Infinity", "1e999").forEach {
             assertNull(parseGradeNumber(it))
         }
+    }
+
+    @Test fun acceptsOnlyOrdinaryDecimalTextInTheCalculator() {
+        listOf("0x1p2", "4f", "4.5d", "4e0", "1_000").forEach {
+            assertNull(parseGradeNumber(it))
+        }
+        assertEquals(4.0, parseGradeNumber("4,")!!, 0.0)
+        assertEquals(0.5, parsePositiveGradeNumber(",5")!!, 0.0)
     }
 
     @Test fun schoolGradesRespectBothScaleBoundaries() {
@@ -31,5 +51,51 @@ class GradeNumberPolicyTest {
         assertEquals(4.0, weightedGradeAverage(listOf(2.0 to 1e308, 6.0 to 1e308))!!, 0.0)
         assertEquals(5.0, weightedGradeAverage(listOf(2.0 to 1.0, 6.0 to 3.0))!!, 1e-12)
         assertNull(weightedGradeAverage(emptyList()))
+    }
+
+    @Test fun sortingKeepsDistinctUnicodeCategories() {
+        val categories = gradeCategoryAverages(listOf(
+            Triple(3.0, 1.0, "I"),
+            Triple(5.0, 1.0, "İ"),
+            Triple(4.0, 1.0, "ı")
+        ))
+        assertEquals(listOf("I", "İ", "ı"), categories.keys.toList())
+        assertEquals(3.0, categories.getValue("I"), 0.000001)
+        assertEquals(5.0, categories.getValue("İ"), 0.000001)
+        assertEquals(4.0, categories.getValue("ı"), 0.000001)
+    }
+
+    @Test fun equivalentCategoryLabelsShareOneWeightedAverage() {
+        val grades = listOf(
+            Triple(2.0, 1.0, "Prüfungen"),
+            Triple(6.0, 3.0, " PRU\u0308FUNGEN "),
+            Triple(3.0, 1.0, "\u202f"),
+            Triple(5.0, 1.0, "allgemein"),
+            Triple(4.0, 1.0, "Mündliche  Tests"),
+            Triple(6.0, 1.0, "mündliche\u00a0tests"),
+        )
+
+        val results = gradeCategoryAverages(grades)
+        assertEquals(setOf("Allgemein", "Mündliche Tests", "Prüfungen"), results.keys)
+        assertEquals(4.0, results.getValue("Allgemein"), 1e-12)
+        assertEquals(5.0, results.getValue("Mündliche Tests"), 1e-12)
+        assertEquals(5.0, results.getValue("Prüfungen"), 1e-12)
+    }
+
+    @Test fun nextGradeNeverRoundsTheMinimumDown() {
+        // An exact 4.004 minimum would have been displayed as 4.00.
+        val result = minimumNextGrade(listOf(4.496 to 1.0), 4.25, 1.0)
+        assertEquals("4,01", formatMinimum(result))
+    }
+
+    @Test fun exactGradeAndLargeWeightsAreHandledAsDecimals() {
+        assertEquals("6,00", formatMinimum(minimumNextGrade(listOf(2.0 to 0.3), 4.0, 0.3)))
+        assertEquals("4,00", formatMinimum(minimumNextGrade(listOf(4.0 to 1e308), 4.0, 1e-308)))
+    }
+
+    @Test fun targetPointsOnlyRoundUpAndNeverExceedMaximum() {
+        assertEquals("66,67", formatMinimum(minimumPointsForGrade(4.3332, 1.0, 6.0, 100.0)))
+        assertEquals("37,50", formatMinimum(minimumPointsForGrade(4.0, 1.0, 5.0, 50.0)))
+        assertEquals("12,345", formatMinimum(minimumPointsForGrade(6.0, 1.0, 6.0, 12.345)))
     }
 }

@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -70,7 +71,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import com.andrin.examcountdown.ui.AppFilterChip as FilterChip
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -93,6 +93,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -109,6 +110,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -134,14 +136,22 @@ import com.andrin.examcountdown.data.QuietHoursConfig
 import com.andrin.examcountdown.data.SyncStatus
 import com.andrin.examcountdown.data.SyncDiagnostics
 import com.andrin.examcountdown.data.BackupCrypto
+import com.andrin.examcountdown.data.PreparedBackupRestore
+import com.andrin.examcountdown.data.readBackupDocument
+import com.andrin.examcountdown.data.writeDocumentData
+import com.andrin.examcountdown.data.writeDocumentText
+import com.andrin.examcountdown.data.previewStudyCalendar
 import com.andrin.examcountdown.domain.usecase.PlanStudySessionsUseCase
 import com.andrin.examcountdown.model.Exam
+import com.andrin.examcountdown.model.isManual
+import com.andrin.examcountdown.reminder.normalizedReminderLeadTimes
 import com.andrin.examcountdown.model.SchoolEvent
 import com.andrin.examcountdown.model.TimetableChangeEntry
 import com.andrin.examcountdown.model.TimetableChangeType
 import com.andrin.examcountdown.model.TimetableLesson
 import com.andrin.examcountdown.ui.tabs.AgendaTabContent
 import com.andrin.examcountdown.ui.tabs.ExamsTabContent
+import com.andrin.examcountdown.ui.tabs.SavedExamNotice
 import com.andrin.examcountdown.ui.tabs.GradesTabContent
 import com.andrin.examcountdown.ui.tabs.TimetableTabContent
 import com.andrin.examcountdown.ui.tabs.events.AgendaTabEvent
@@ -157,8 +167,6 @@ import com.andrin.examcountdown.util.formatReminderDateTime
 import com.andrin.examcountdown.util.formatReminderLeadTime
 import com.andrin.examcountdown.util.formatSyncDateTime
 import com.andrin.examcountdown.util.formatTimeRange
-import java.io.BufferedReader
-import java.io.OutputStream
 import java.net.URI
 import java.security.KeyStore
 import java.time.LocalTime
@@ -171,7 +179,12 @@ import java.util.Calendar
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
 
 enum class HomeTab(
     val title: String,
@@ -249,6 +262,8 @@ fun ExamCountdownScreen(
     val gradesTabUiState by viewModel.gradesTabUiState.collectAsStateWithLifecycle()
     val isDarkMode = isAppDarkTheme()
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
+    var editingExamId by rememberSaveable { mutableStateOf<String?>(null) }
+    var savedExamNoticeId by rememberSaveable { mutableStateOf<String?>(null) }
     var showIcalDialog by rememberSaveable { mutableStateOf(false) }
     var showOnboardingDialog by rememberSaveable { mutableStateOf(false) }
     var showReminderSettingsDialog by rememberSaveable { mutableStateOf(false) }
@@ -259,7 +274,7 @@ fun ExamCountdownScreen(
     var showPrivacyDialog by rememberSaveable { mutableStateOf(false) }
     var informationPage by rememberSaveable { mutableStateOf<AppInformationPage?>(null) }
     var showBackupExportDialog by rememberSaveable { mutableStateOf(false) }
-    var showBackupImportDialog by rememberSaveable { mutableStateOf(false) }
+    var showBackupImportDialog by remember { mutableStateOf(false) }
     var showSyncDiagnosticsDialog by rememberSaveable { mutableStateOf(false) }
     var showChangelogDialog by rememberSaveable { mutableStateOf(false) }
     var showFullChangelogDialog by rememberSaveable { mutableStateOf(false) }
@@ -290,13 +305,18 @@ fun ExamCountdownScreen(
     val biometricAvailable = remember(context) { isBiometricUnlockAvailable(context) }
     var pendingBackupJson by remember { mutableStateOf<String?>(null) }
     var pendingBackupImportRaw by remember { mutableStateOf<String?>(null) }
+    var pendingBackupRestore by remember { mutableStateOf<PreparedBackupRestore?>(null) }
+    var backupRestoreInProgress by remember { mutableStateOf(false) }
+    var backupPreviewInProgress by remember { mutableStateOf(false) }
+    var backupPasswordError by remember { mutableStateOf<String?>(null) }
+    var backupImportJob by remember { mutableStateOf<Job?>(null) }
     var pendingCsvExport by remember { mutableStateOf<Pair<String, String>?>(null) }
     var pendingPdfExport by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
-    var backupExportPassword by rememberSaveable { mutableStateOf("") }
+    var backupExportPassword by remember { mutableStateOf("") }
     var backupExportAllowUnencrypted by rememberSaveable { mutableStateOf(false) }
     var backupExportUnencryptedWarningConfirmed by rememberSaveable { mutableStateOf(false) }
     var showBackupExportUnencryptedWarningDialog by rememberSaveable { mutableStateOf(false) }
-    var backupImportPassword by rememberSaveable { mutableStateOf("") }
+    var backupImportPassword by remember { mutableStateOf("") }
     val hasUnseenChangelog = lastSeenVersion != BuildConfig.VERSION_NAME
     val collectIcalUrls: (String, String) -> List<String> = { primary, secondary ->
         listOf(primary, secondary)
@@ -445,6 +465,21 @@ fun ExamCountdownScreen(
         }
     }
 
+    fun launchDocumentExport(success: String, failure: String, write: suspend () -> Unit) {
+        scope.launch {
+            val message = try {
+                write()
+                success
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val detail = error.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
+                "$failure: $detail"
+            }
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -452,15 +487,37 @@ fun ExamCountdownScreen(
         pendingBackupJson = null
         if (uri == null) return@rememberLauncherForActivityResult
 
-        runCatching {
-            context.contentResolver.openOutputStream(uri)?.use { output ->
-                output.bufferedWriter().use { writer -> writer.write(backupJson) }
-            } ?: error("Datei konnte nicht geschrieben werden.")
-        }.onSuccess {
-            scope.launch { snackbarHostState.showSnackbar("Backup exportiert.") }
-        }.onFailure { throwable ->
-            val error = throwable.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
-            scope.launch { snackbarHostState.showSnackbar("Backup fehlgeschlagen: $error") }
+        launchDocumentExport("Backup exportiert.", "Backup fehlgeschlagen") {
+            writeDocumentText({ context.contentResolver.openOutputStream(uri) }, backupJson)
+        }
+    }
+
+    suspend fun showBackupPreview(raw: String, password: String? = null) {
+        backupPreviewInProgress = true
+        backupPasswordError = null
+        try {
+            val decoded = if (password == null) raw else try {
+                withContext(Dispatchers.Default) { BackupCrypto.decrypt(raw, password) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                backupPasswordError = "Backup konnte nicht entschlüsselt werden. Prüfe das Passwort."
+                return
+            }
+
+            pendingBackupRestore = viewModel.prepareBackupRestore(decoded)
+            pendingBackupImportRaw = null
+            backupImportPassword = ""
+            showBackupImportDialog = false
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            val detail = error.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
+            val message = "Backup konnte nicht gelesen werden: $detail"
+            if (password == null) scope.launch { snackbarHostState.showSnackbar(message) }
+            else backupPasswordError = message
+        } finally {
+            backupPreviewInProgress = false
         }
     }
 
@@ -468,17 +525,31 @@ fun ExamCountdownScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                BufferedReader(stream.reader()).readText()
-            } ?: error("Datei konnte nicht gelesen werden.")
-        }.onSuccess { raw ->
-            pendingBackupImportRaw = raw
-            backupImportPassword = ""
-            showBackupImportDialog = true
-        }.onFailure { throwable ->
-            val error = throwable.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
-            scope.launch { snackbarHostState.showSnackbar("Datei konnte nicht gelesen werden: $error") }
+        backupImportJob?.cancel()
+        pendingBackupImportRaw = null
+        pendingBackupRestore = null
+        showBackupImportDialog = false
+        backupImportPassword = ""
+        backupImportJob = scope.launch {
+            try {
+                val raw = runInterruptible(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)
+                        ?.reader(Charsets.UTF_8)
+                        ?.use { reader -> readBackupDocument(reader) }
+                        ?: error("Datei konnte nicht geöffnet werden.")
+                }
+                if (BackupCrypto.isEncryptedPayload(raw)) {
+                    pendingBackupImportRaw = raw
+                    showBackupImportDialog = true
+                } else {
+                    showBackupPreview(raw)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val detail = error.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
+                snackbarHostState.showSnackbar("Datei konnte nicht gelesen werden: $detail")
+            }
         }
     }
 
@@ -488,15 +559,8 @@ fun ExamCountdownScreen(
         val payload = pendingCsvExport ?: return@rememberLauncherForActivityResult
         pendingCsvExport = null
         if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
-            context.contentResolver.openOutputStream(uri)?.use { output ->
-                output.bufferedWriter().use { writer -> writer.write(payload.second) }
-            } ?: error("Datei konnte nicht geschrieben werden.")
-        }.onSuccess {
-            scope.launch { snackbarHostState.showSnackbar("${payload.first} exportiert.") }
-        }.onFailure { throwable ->
-            val error = throwable.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
-            scope.launch { snackbarHostState.showSnackbar("CSV-Export fehlgeschlagen: $error") }
+        launchDocumentExport("${payload.first} exportiert.", "CSV-Export fehlgeschlagen") {
+            writeDocumentText({ context.contentResolver.openOutputStream(uri) }, payload.second)
         }
     }
 
@@ -506,19 +570,10 @@ fun ExamCountdownScreen(
         val payload = pendingPdfExport ?: return@rememberLauncherForActivityResult
         pendingPdfExport = null
         if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
-            context.contentResolver.openOutputStream(uri)?.use { output ->
-                writeSimplePdf(
-                    outputStream = output,
-                    title = payload.first,
-                    lines = payload.second
-                )
-            } ?: error("Datei konnte nicht geschrieben werden.")
-        }.onSuccess {
-            scope.launch { snackbarHostState.showSnackbar("${payload.first} als PDF exportiert.") }
-        }.onFailure { throwable ->
-            val error = throwable.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
-            scope.launch { snackbarHostState.showSnackbar("PDF-Export fehlgeschlagen: $error") }
+        launchDocumentExport("${payload.first} als PDF exportiert.", "PDF-Export fehlgeschlagen") {
+            writeDocumentData({ context.contentResolver.openOutputStream(uri) }) { output ->
+                writeSimplePdf(output, payload.first, payload.second)
+            }
         }
     }
 
@@ -552,7 +607,7 @@ fun ExamCountdownScreen(
     if (showAddDialog) {
         AddExamDialog(
             onDismiss = { showAddDialog = false },
-            onSave = { subject, title, location, examMillis, reminderAtMillis, reminderLeadTimes, studySessions ->
+            onSave = { subject, title, location, examMillis, reminderAtMillis, reminderLeadTimes, studySessions, onSaved ->
                 viewModel.addExam(
                     subject = subject,
                     title = title,
@@ -560,10 +615,31 @@ fun ExamCountdownScreen(
                     startsAtMillis = examMillis,
                     reminderAtMillis = reminderAtMillis,
                     reminderLeadTimesMinutes = reminderLeadTimes,
-                    studySessions = studySessions
+                    studySessions = studySessions,
+                    onSaved = { examId ->
+                        if (examId != null) savedExamNoticeId = examId
+                        onSaved(examId != null)
+                    }
                 )
             }
         )
+    }
+
+    val editingExam = exams.firstOrNull { it.id == editingExamId && it.isManual }
+    if (editingExam != null) {
+        key(editingExam.id) {
+            val original = remember { editingExam }
+            AddExamDialog(
+                existingExam = original,
+                onDismiss = { if (editingExamId == original.id) editingExamId = null },
+                onSave = { subject, title, location, examMillis, reminderAtMillis, reminderLeadTimes, _, onSaved ->
+                    val updated = editedManualExam(
+                        original, subject, title, location, examMillis, reminderAtMillis, reminderLeadTimes
+                    )
+                    viewModel.editExam(original, updated, onSaved)
+                }
+            )
+        }
     }
 
     val activeStudyPlanExam = studyPlanExam
@@ -572,19 +648,26 @@ fun ExamCountdownScreen(
         PlanExamStudySessionsDialog(
             exam = activeStudyPlanExam,
             presentation = activeStudyPlanPresentation,
+            calendarEvents = agendaTabUiState.events,
             onDismiss = {
                 studyPlanExam = null
                 studyPlanExamPresentation = null
             },
-            onSaveSessions = { sessions ->
-                viewModel.addCustomEvents(sessions)
-                scope.launch {
-                    snackbarHostState.showSnackbar(
-                        if (sessions.size == 1) "1 Lern-Session erstellt." else "${sessions.size} Lern-Sessions erstellt."
-                    )
+            onSaveSessions = { sessions, onSaved ->
+                viewModel.saveStudySessions(activeStudyPlanExam.id, sessions) { added ->
+                    onSaved(added != null)
+                    if (added != null) {
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                when (added) {
+                                    0 -> "Diese Lern-Sessions stehen schon im Kalender."
+                                    1 -> "1 Lern-Session erstellt."
+                                    else -> "$added Lern-Sessions erstellt."
+                                }
+                            )
+                        }
+                    }
                 }
-                studyPlanExam = null
-                studyPlanExamPresentation = null
             }
         )
     }
@@ -765,7 +848,9 @@ fun ExamCountdownScreen(
                 showBackupExportDialog = true
             }
             SettingsAction.BACKUP_IMPORT -> {
-                importBackupLauncher.launch(arrayOf("application/json", "text/plain"))
+                if (backupImportJob?.isActive != true && !backupRestoreInProgress) {
+                    importBackupLauncher.launch(arrayOf("application/json", "text/plain"))
+                }
             }
             SettingsAction.SYNC_STATUS -> Unit // The dedicated switch handles this preference.
         }
@@ -929,44 +1014,63 @@ fun ExamCountdownScreen(
 
     if (showBackupImportDialog) {
         BackupPasswordDialog(
-            title = "Backup Import",
-            message = "Falls die Datei verschlüsselt ist, Passwort eingeben.",
+            title = "Backup öffnen",
+            message = "Gib das Passwort ein, um eine Vorschau der Sicherung anzuzeigen.",
             password = backupImportPassword,
-            confirmLabel = "Importieren",
-            onPasswordChange = { backupImportPassword = it },
+            confirmLabel = "Vorschau anzeigen",
+            confirmEnabled = backupImportPassword.isNotBlank() && !backupPreviewInProgress,
+            errorMessage = backupPasswordError,
+            onPasswordChange = {
+                backupImportPassword = it
+                backupPasswordError = null
+            },
             onDismiss = {
+                backupImportJob?.cancel()
                 pendingBackupImportRaw = null
+                backupImportPassword = ""
                 showBackupImportDialog = false
             },
             onConfirm = {
                 val raw = pendingBackupImportRaw
-                if (raw.isNullOrBlank()) {
-                    showBackupImportDialog = false
-                } else {
-                    val prepared = runCatching {
-                        if (BackupCrypto.isEncryptedPayload(raw)) {
-                            BackupCrypto.decrypt(raw, backupImportPassword.trim())
-                        } else {
-                            raw
-                        }
-                    }
-                    showBackupImportDialog = false
-                    pendingBackupImportRaw = null
-
-                    prepared.onSuccess { decoded ->
-                        viewModel.importBackupJson(decoded) { result ->
-                            result.onSuccess {
-                                scope.launch { snackbarHostState.showSnackbar("Backup importiert.") }
-                            }.onFailure { throwable ->
-                                val error = throwable.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
-                                scope.launch { snackbarHostState.showSnackbar("Import fehlgeschlagen: $error") }
-                            }
-                        }
-                    }.onFailure { throwable ->
-                        val error = throwable.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
-                        scope.launch { snackbarHostState.showSnackbar("Backup konnte nicht entschlüsselt werden: $error") }
-                    }
+                val password = backupImportPassword
+                if (raw != null && backupImportJob?.isActive != true) {
+                    backupImportJob = scope.launch { showBackupPreview(raw, password) }
                 }
+            }
+        )
+    }
+
+    pendingBackupRestore?.let { prepared ->
+        AlertDialog(
+            onDismissRequest = { pendingBackupRestore = null },
+            title = { Text("Backup-Vorschau") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Prüfungen: ${prepared.exams.size}")
+                    Text("Lektionen: ${prepared.lessons.size}")
+                    Text("Termine: ${prepared.events.size}")
+                    Text("Stundenplanänderungen: ${prepared.changes.size}")
+                    Text("Beim Wiederherstellen werden die vorhandenen Einträge ersetzt. Einstellungen aus der Sicherung werden übernommen.")
+                }
+            },
+            dismissButton = { TextButton(onClick = { pendingBackupRestore = null }) { Text("Abbrechen") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (pendingBackupRestore === prepared && !backupRestoreInProgress) {
+                        pendingBackupRestore = null
+                        backupRestoreInProgress = true
+                        viewModel.restoreBackup(prepared) { result ->
+                            backupRestoreInProgress = false
+                            val message = result.fold(
+                                onSuccess = { "Backup importiert." },
+                                onFailure = { error ->
+                                    "Import fehlgeschlagen: ${error.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"}"
+                                }
+                            )
+                            scope.launch { snackbarHostState.showSnackbar(message) }
+                        }
+                    }
+                }) { Text("Wiederherstellen") }
             }
         )
     }
@@ -1147,6 +1251,17 @@ fun ExamCountdownScreen(
                                     }
                                 },
                                 actions = {
+                                    if (selectedTab == HomeTab.EXAMS) {
+                                        FilledTonalIconButton(
+                                            onClick = { showAddDialog = true },
+                                            colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
+                                                containerColor = scheme.primaryContainer,
+                                                contentColor = scheme.onPrimaryContainer
+                                            )
+                                        ) {
+                                            Icon(Icons.Outlined.Add, contentDescription = "Neue Prüfung")
+                                        }
+                                    }
                                     if (selectedTab != HomeTab.GRADES && selectedTab != HomeTab.SETTINGS) {
                                         FilledTonalIconButton(
                                             enabled = !isSyncingIcal,
@@ -1202,18 +1317,6 @@ fun ExamCountdownScreen(
                 onTabSelected = selectTab
             )
         },
-        floatingActionButton = {
-            if (selectedTab == HomeTab.EXAMS) {
-                ExtendedFloatingActionButton(
-                    text = { Text("Neue Prüfung") },
-                    icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
-                    onClick = { showAddDialog = true },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    shape = MaterialTheme.shapes.large
-                )
-            }
-        },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { paddingValues ->
         Box(
@@ -1226,6 +1329,19 @@ fun ExamCountdownScreen(
                 when (selectedTab) {
                     HomeTab.EXAMS -> ExamsTabContent(
                         state = examsTabUiState,
+                        savedExamNotice = savedExamNoticeId?.let { examId ->
+                            SavedExamNotice(examId) { hidden, reveal ->
+                                if (hidden && snackbarHostState.showSnackbar(
+                                        message = "Prüfung gespeichert. Aktive Filter blenden sie aus.",
+                                        actionLabel = "Einblenden",
+                                        duration = SnackbarDuration.Long
+                                    ) == SnackbarResult.ActionPerformed
+                                ) {
+                                    reveal()
+                                }
+                                if (savedExamNoticeId == examId) savedExamNoticeId = null
+                            }
+                        },
                         onEvent = { event ->
                             when (event) {
                                 ExamsTabEvent.OpenIcalImport -> {
@@ -1246,6 +1362,9 @@ fun ExamCountdownScreen(
                                 }
                                 ExamsTabEvent.HideSetupGuide -> {
                                     viewModel.onExamsEvent(event)
+                                }
+                                is ExamsTabEvent.EditExam -> {
+                                    if (event.exam.isManual) editingExamId = event.exam.id
                                 }
                                 is ExamsTabEvent.PlanStudy -> {
                                     studyPlanExam = event.exam
@@ -1525,8 +1644,9 @@ private fun AppUnlockDialog(
 private fun PlanExamStudySessionsDialog(
     exam: Exam,
     presentation: ExamPresentation,
+    calendarEvents: List<SchoolEvent>,
     onDismiss: () -> Unit,
-    onSaveSessions: (List<SchoolEvent>) -> Unit
+    onSaveSessions: (List<SchoolEvent>, (Boolean) -> Unit) -> Unit
 ) {
     val context = LocalContext.current
     val schoolZone = remember { ZoneId.of("Europe/Zurich") }
@@ -1538,6 +1658,8 @@ private fun PlanExamStudySessionsDialog(
     var studyWeekdayValuesRaw by rememberSaveable(storageKey) { mutableStateOf("1,2,3,7") }
     var studyStartMinutesOfDay by rememberSaveable(storageKey) { mutableIntStateOf(17 * 60) }
     var studyValidationError by rememberSaveable(storageKey) { mutableStateOf<String?>(null) }
+    val saveState = remember(storageKey) { StudyPlanSaveState() }
+    val saving = saveState.saving
 
     val studyDurationPreview = studyDurationMinutesRaw.toIntOrNull()
     val studyStartWeeksPreview = studyStartWeeksBeforeRaw.toIntOrNull()
@@ -1552,7 +1674,7 @@ private fun PlanExamStudySessionsDialog(
             .map { DayOfWeek.of(it) }
     }
 
-    val studyPreviewCount = remember(
+    val studyPreview = remember(
         presentation.subject,
         presentation.title,
         exam.location,
@@ -1582,12 +1704,17 @@ private fun PlanExamStudySessionsDialog(
                 weekdays = selectedStudyWeekdays.toSet(),
                 startMinutesOfDay = studyStartMinutesOfDay,
                 schoolZone = schoolZone
-            ).size
+            )
         }
     }
 
+    val calendarPreview = remember(exam.id, studyPreview, calendarEvents) {
+        studyPreview?.let { previewStudyCalendar(exam.id, it, calendarEvents) }
+    }
+
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!saving) onDismiss() },
+        properties = DialogProperties(dismissOnBackPress = !saving, dismissOnClickOutside = !saving),
         title = { Text("Lern-Sessions planen") },
         text = {
             Column(
@@ -1596,6 +1723,7 @@ private fun PlanExamStudySessionsDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                StudyPlanSaveError(saveState.failed)
                 Text(
                     text = presentation.title,
                     style = MaterialTheme.typography.titleSmall,
@@ -1608,6 +1736,7 @@ private fun PlanExamStudySessionsDialog(
                 )
 
                 AppTextField(
+                    enabled = !saving,
                     value = studyStartWeeksBeforeRaw,
                     onValueChange = {
                         studyStartWeeksBeforeRaw = it.filter(Char::isDigit).take(2)
@@ -1619,6 +1748,7 @@ private fun PlanExamStudySessionsDialog(
                 )
 
                 AppTextField(
+                    enabled = !saving,
                     value = studyDurationMinutesRaw,
                     onValueChange = {
                         studyDurationMinutesRaw = it.filter(Char::isDigit).take(3)
@@ -1630,6 +1760,7 @@ private fun PlanExamStudySessionsDialog(
                 )
 
                 AppTextField(
+                    enabled = !saving,
                     value = studySessionCountRaw,
                     onValueChange = {
                         studySessionCountRaw = it.filter(Char::isDigit).take(3)
@@ -1654,6 +1785,7 @@ private fun PlanExamStudySessionsDialog(
                     studyWeekdayOptions().forEach { option ->
                         val isSelected = option.dayOfWeek in selectedStudyWeekdays
                         FilterChip(
+                            enabled = !saving,
                             selected = isSelected,
                             onClick = {
                                 val nextValues = selectedStudyWeekdays
@@ -1675,6 +1807,7 @@ private fun PlanExamStudySessionsDialog(
                 }
 
                 OutlinedButton(
+                    enabled = !saving,
                     onClick = {
                         openTimePicker(
                             context = context,
@@ -1687,17 +1820,18 @@ private fun PlanExamStudySessionsDialog(
                     Text("Session-Uhrzeit: ${formatMinutesOfDay(studyStartMinutesOfDay)}")
                 }
 
-                val previewText = when {
-                    studyPreviewCount == null -> null
-                    studyPreviewCount == 0 -> "Aktuell würden keine Lern-Sessions vor der Prüfung entstehen."
-                    studyPreviewCount == 1 -> "Es wird 1 Lern-Session erstellt."
-                    studySessionCountPreview != null && studyPreviewCount < studySessionCountPreview ->
-                        "Es passen nur $studyPreviewCount von ${studySessionCountPreview} Sessions in den Zeitraum."
-                    else -> "Es werden $studyPreviewCount Lern-Sessions erstellt."
-                }
+                val previewText = studyPlanPreviewMessage(studyPreview?.size, studySessionCountPreview, calendarPreview?.newCount)
                 previewText?.let { message ->
                     Text(
                         text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                studyPlanLegacyOverlapMessage(calendarPreview?.possibleLegacyOverlapCount ?: 0)?.let { warning ->
+                    Text(
+                        text = warning,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1713,8 +1847,10 @@ private fun PlanExamStudySessionsDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            StudyPlanSaveButton(
+                saving = saving,
                 onClick = {
+                    if (saveState.saving) return@StudyPlanSaveButton
                     val startWeeksBefore = studyStartWeeksBeforeRaw.toIntOrNull()
                     val durationMinutes = studyDurationMinutesRaw.toIntOrNull()
                     val targetSessions = studySessionCountRaw.toIntOrNull()
@@ -1730,19 +1866,19 @@ private fun PlanExamStudySessionsDialog(
                     when {
                         startWeeksBefore == null || startWeeksBefore !in 1..26 -> {
                             studyValidationError = "Bitte 1 bis 26 Wochen wählen."
-                            return@TextButton
+                            return@StudyPlanSaveButton
                         }
                         durationMinutes == null || durationMinutes !in 15..240 -> {
                             studyValidationError = "Bitte 15 bis 240 Minuten wählen."
-                            return@TextButton
+                            return@StudyPlanSaveButton
                         }
                         targetSessions == null || targetSessions !in 1..400 -> {
                             studyValidationError = "Anzahl Sessions: bitte 1 bis 400."
-                            return@TextButton
+                            return@StudyPlanSaveButton
                         }
                         selectedWeekdays.isEmpty() -> {
                             studyValidationError = "Wähle mindestens einen Wochentag."
-                            return@TextButton
+                            return@StudyPlanSaveButton
                         }
                         else -> {
                             val sessions = buildExamStudySessions(
@@ -1759,24 +1895,21 @@ private fun PlanExamStudySessionsDialog(
                             )
                             if (sessions.isEmpty()) {
                                 studyValidationError = "Keine Lern-Sessions vor der Prüfung möglich. Prüfe Tage/Uhrzeit."
-                                return@TextButton
+                                return@StudyPlanSaveButton
                             }
                             if (sessions.size < targetSessions) {
                                 studyValidationError = "Es passen nur ${sessions.size} von $targetSessions Sessions bis zur Prüfung."
-                                return@TextButton
+                                return@StudyPlanSaveButton
                             }
                             studyValidationError = null
-                            onSaveSessions(sessions)
-                            onDismiss()
+                            saveState.save(sessions, onSaveSessions, onDismiss)
                         }
                     }
                 }
-            ) {
-                Text("Erstellen")
-            }
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(enabled = !saving, onClick = onDismiss) {
                 Text("Abbrechen")
             }
         }
@@ -1785,23 +1918,31 @@ private fun PlanExamStudySessionsDialog(
 
 @Composable
 private fun AddExamDialog(
+    existingExam: Exam? = null,
     onDismiss: () -> Unit,
-    onSave: (String?, String, String?, Long, Long?, List<Long>, List<SchoolEvent>) -> Unit
+    onSave: (String?, String, String?, Long, Long?, List<Long>, List<SchoolEvent>, (Boolean) -> Unit) -> Unit
 ) {
     val context = LocalContext.current
     val schoolZone = remember { ZoneId.of("Europe/Zurich") }
-    var subject by rememberSaveable { mutableStateOf("") }
-    var title by rememberSaveable { mutableStateOf("") }
-    var location by rememberSaveable { mutableStateOf("") }
-    var selectedExamMillis by rememberSaveable {
-        mutableLongStateOf(System.currentTimeMillis() + 24L * 60L * 60L * 1000L)
+    val existingLeadTimes = existingExam?.normalizedReminderLeadTimes().orEmpty()
+    val existingExact = existingExam?.reminderAtEpochMillis
+    val defaultExamMillis = remember {
+        existingExam?.startsAtEpochMillis ?: System.currentTimeMillis() + 24L * 60L * 60L * 1000L
     }
-    var reminderEnabled by rememberSaveable { mutableStateOf(true) }
-    var quickLeadTimesRaw by rememberSaveable { mutableStateOf("30, 1440") }
-    var exactReminderEnabled by rememberSaveable { mutableStateOf(false) }
-    var reminderManuallySet by rememberSaveable { mutableStateOf(false) }
+    var subject by rememberSaveable { mutableStateOf(existingExam?.subject.orEmpty()) }
+    var title by rememberSaveable { mutableStateOf(existingExam?.title.orEmpty()) }
+    var location by rememberSaveable { mutableStateOf(existingExam?.location.orEmpty()) }
+    var selectedExamMillis by rememberSaveable { mutableLongStateOf(defaultExamMillis) }
+    var reminderEnabled by rememberSaveable {
+        mutableStateOf(existingExam == null || existingLeadTimes.isNotEmpty() || existingExact != null)
+    }
+    var quickLeadTimesRaw by rememberSaveable {
+        mutableStateOf(if (existingExam == null) "30, 1440" else existingLeadTimes.joinToString(", "))
+    }
+    var exactReminderEnabled by rememberSaveable { mutableStateOf(existingExact != null) }
+    var reminderManuallySet by rememberSaveable { mutableStateOf(existingExact != null) }
     var selectedReminderMillis by rememberSaveable {
-        mutableLongStateOf(System.currentTimeMillis() + 24L * 60L * 60L * 1000L - 30L * 60L * 1000L)
+        mutableLongStateOf(existingExact ?: defaultExamMillis - 30L * 60L * 1000L)
     }
     var studyPlanEnabled by rememberSaveable { mutableStateOf(false) }
     var studyStartWeeksBeforeRaw by rememberSaveable { mutableStateOf("3") }
@@ -1810,9 +1951,15 @@ private fun AddExamDialog(
     var studyWeekdayValuesRaw by rememberSaveable { mutableStateOf("1,2,3,7") }
     var studyStartMinutesOfDay by rememberSaveable { mutableIntStateOf(17 * 60) }
     var studyValidationError by rememberSaveable { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    var saveFailed by rememberSaveable { mutableStateOf(false) }
 
-    val quickLeadTimes = remember(quickLeadTimesRaw) {
-        parseLeadTimesMinutes(quickLeadTimesRaw)
+    val quickLeadTimes = remember(quickLeadTimesRaw, existingExam) {
+        if (existingExam != null) {
+            quickLeadTimesRaw.split(',').mapNotNull { it.trim().toLongOrNull() }.sorted()
+        } else {
+            parseLeadTimesMinutes(quickLeadTimesRaw)
+        }
     }
     val selectedLeadTimes = remember(reminderEnabled, quickLeadTimes) {
         if (!reminderEnabled) {
@@ -1822,13 +1969,15 @@ private fun AddExamDialog(
         }
     }
 
-    val reminderValidationError = when {
-        !reminderEnabled -> null
-        selectedLeadTimes.isEmpty() -> "Wähle mindestens eine Erinnerungszeit."
-        exactReminderEnabled && selectedReminderMillis <= System.currentTimeMillis() -> "Erinnerungszeit liegt in der Vergangenheit"
-        exactReminderEnabled && selectedReminderMillis >= selectedExamMillis -> "Erinnerung muss vor Prüfungsbeginn liegen"
-        else -> null
-    }
+    val reminderValidationError = manualExamReminderError(
+        enabled = reminderEnabled,
+        hasRelativeInput = quickLeadTimesRaw.isNotBlank(),
+        relativeLeadTimes = selectedLeadTimes,
+        exactReminderAt = selectedReminderMillis.takeIf { exactReminderEnabled },
+        examStartsAt = selectedExamMillis,
+        now = System.currentTimeMillis(),
+        permitRetainedElapsedExact = existingExact == selectedReminderMillis
+    )
     val studyDurationPreview = studyDurationMinutesRaw.toIntOrNull()
     val studyStartWeeksPreview = studyStartWeeksBeforeRaw.toIntOrNull()
     val studySessionCountPreview = studySessionCountRaw.toIntOrNull()
@@ -1877,9 +2026,36 @@ private fun AddExamDialog(
         }
     }
 
+    val configuration = LocalConfiguration.current
+    val landscape = configuration.screenWidthDp > configuration.screenHeightDp
+    val titleFirst = landscape && configuration.screenHeightDp < 400
+    val titleField: @Composable () -> Unit = {
+        AppTextField(
+            enabled = !saving,
+            value = title,
+            onValueChange = { title = it },
+            label = {
+                Text(when {
+                    !titleFirst -> "Titel / Prüfung"
+                    existingExam == null -> "Titel der neuen Prüfung"
+                    else -> "Titel der Prüfung bearbeiten"
+                })
+            },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+    val dialogHeading: @Composable () -> Unit = { Text(if (existingExam == null) "Neue Prüfung" else "Prüfung bearbeiten") }
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Neue Prüfung") },
+        onDismissRequest = { if (!saving) onDismiss() },
+        modifier = if (landscape) Modifier.widthIn(max = 560.dp).fillMaxWidth(0.94f) else Modifier,
+        properties = DialogProperties(
+            dismissOnBackPress = !saving,
+            dismissOnClickOutside = !saving,
+            usePlatformDefaultWidth = !landscape
+        ),
+        // The compact view names the action on its first field instead of taking another row.
+        title = if (titleFirst) null else dialogHeading,
         text = {
             Column(
                 modifier = Modifier
@@ -1887,7 +2063,20 @@ private fun AddExamDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (titleFirst) titleField()
+                if (saveFailed) {
+                    Text(
+                        text = if (existingExam == null) {
+                            "Nicht gespeichert. Versuche es erneut."
+                        } else {
+                            "Nicht gespeichert. Prüfe die Prüfungsliste und öffne den Eintrag erneut."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
                 AppTextField(
+                    enabled = !saving,
                     value = subject,
                     onValueChange = { subject = it },
                     label = { Text("Fach (optional)") },
@@ -1895,15 +2084,10 @@ private fun AddExamDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                AppTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Titel / Prüfung") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (!titleFirst) titleField()
 
                 AppTextField(
+                    enabled = !saving,
                     value = location,
                     onValueChange = { location = it },
                     label = { Text("Ort (optional)") },
@@ -1912,6 +2096,7 @@ private fun AddExamDialog(
                 )
 
                 OutlinedButton(
+                    enabled = !saving,
                     onClick = {
                         openDateTimePicker(
                             context = context,
@@ -1947,6 +2132,7 @@ private fun AddExamDialog(
                         overflow = TextOverflow.Ellipsis
                     )
                     Switch(
+                        enabled = !saving,
                         checked = reminderEnabled,
                         onCheckedChange = { checked -> reminderEnabled = checked }
                     )
@@ -1971,12 +2157,12 @@ private fun AddExamDialog(
                         quickOptions.forEach { option ->
                             val isSelected = option.first in quickLeadTimes
                             FilterChip(
+                                enabled = !saving,
                                 selected = isSelected,
                                 onClick = {
-                                    quickLeadTimesRaw = toggleLeadTimePreset(
-                                        currentRaw = quickLeadTimesRaw,
-                                        minutes = option.first
-                                    )
+                                    val next = if (isSelected) quickLeadTimes - option.first
+                                    else quickLeadTimes + option.first
+                                    quickLeadTimesRaw = next.sorted().joinToString(", ")
                                 },
                                 label = { Text(option.second) }
                             )
@@ -2001,6 +2187,7 @@ private fun AddExamDialog(
                             overflow = TextOverflow.Ellipsis
                         )
                         Switch(
+                            enabled = !saving,
                             checked = exactReminderEnabled,
                             onCheckedChange = { checked -> exactReminderEnabled = checked }
                         )
@@ -2009,6 +2196,7 @@ private fun AddExamDialog(
 
                 if (reminderEnabled && exactReminderEnabled) {
                     OutlinedButton(
+                        enabled = !saving,
                         onClick = {
                             openDateTimePicker(
                                 context = context,
@@ -2038,7 +2226,7 @@ private fun AddExamDialog(
                     )
                 }
 
-                Surface(
+                if (existingExam == null) Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
                     shape = MaterialTheme.shapes.medium
                 ) {
@@ -2062,6 +2250,7 @@ private fun AddExamDialog(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Switch(
+                                enabled = !saving,
                                 checked = studyPlanEnabled,
                                 onCheckedChange = { checked ->
                                     studyPlanEnabled = checked
@@ -2074,6 +2263,7 @@ private fun AddExamDialog(
 
                         if (studyPlanEnabled) {
                             AppTextField(
+                                enabled = !saving,
                                 value = studyStartWeeksBeforeRaw,
                                 onValueChange = {
                                     studyStartWeeksBeforeRaw = it.filter(Char::isDigit).take(2)
@@ -2085,6 +2275,7 @@ private fun AddExamDialog(
                             )
 
                             AppTextField(
+                                enabled = !saving,
                                 value = studyDurationMinutesRaw,
                                 onValueChange = {
                                     studyDurationMinutesRaw = it.filter(Char::isDigit).take(3)
@@ -2096,6 +2287,7 @@ private fun AddExamDialog(
                             )
 
                             AppTextField(
+                                enabled = !saving,
                                 value = studySessionCountRaw,
                                 onValueChange = {
                                     studySessionCountRaw = it.filter(Char::isDigit).take(3)
@@ -2120,6 +2312,7 @@ private fun AddExamDialog(
                                 studyWeekdayOptions().forEach { option ->
                                     val isSelected = option.dayOfWeek in selectedStudyWeekdays
                                     FilterChip(
+                                        enabled = !saving,
                                         selected = isSelected,
                                         onClick = {
                                             val nextValues = selectedStudyWeekdays
@@ -2141,6 +2334,7 @@ private fun AddExamDialog(
                             }
 
                             OutlinedButton(
+                                enabled = !saving,
                                 onClick = {
                                     openTimePicker(
                                         context = context,
@@ -2183,8 +2377,9 @@ private fun AddExamDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = title.isNotBlank() && reminderValidationError == null,
+                enabled = !saving && title.isNotBlank() && reminderValidationError == null,
                 onClick = {
+                    if (saving) return@TextButton
                     val generatedStudySessions = if (studyPlanEnabled) {
                         val startWeeksBefore = studyStartWeeksBeforeRaw.toIntOrNull()
                         val durationMinutes = studyDurationMinutesRaw.toIntOrNull()
@@ -2243,6 +2438,8 @@ private fun AddExamDialog(
                         emptyList()
                     }
 
+                    saveFailed = false
+                    saving = true
                     onSave(
                         subject.ifBlank { null },
                         title,
@@ -2251,15 +2448,17 @@ private fun AddExamDialog(
                         if (reminderEnabled && exactReminderEnabled) selectedReminderMillis else null,
                         if (reminderEnabled) selectedLeadTimes else emptyList(),
                         generatedStudySessions
-                    )
-                    onDismiss()
+                    ) { saved ->
+                        saving = false
+                        if (saved) onDismiss() else saveFailed = true
+                    }
                 }
             ) {
-                Text("Speichern")
+                Text(if (saving) "Wird gespeichert …" else "Speichern")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(enabled = !saving, onClick = onDismiss) {
                 Text("Abbrechen")
             }
         }

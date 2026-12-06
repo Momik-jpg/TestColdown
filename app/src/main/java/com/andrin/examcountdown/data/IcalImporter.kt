@@ -119,16 +119,20 @@ class IcalImporter {
         val events = mutableListOf<ParsedIcalEvent>()
 
         var inEvent = false
+        var cancelled = false
         var uid: String? = null
         var summary: String? = null
         var description: String? = null
         var location: String? = null
         var startsAt: Long? = null
 
-        lines.forEach { line ->
+        latestStandaloneIcalEventLines(lines) { start, _, _ ->
+            parseDateTime(start.value, start.params["TZID"]) != null
+        }.forEach { line ->
             when (line) {
                 "BEGIN:VEVENT" -> {
                     inEvent = true
+                    cancelled = false
                     uid = null
                     summary = null
                     description = null
@@ -137,7 +141,7 @@ class IcalImporter {
                 }
 
                 "END:VEVENT" -> {
-                    if (inEvent && startsAt != null && !summary.isNullOrBlank()) {
+                    if (inEvent && !cancelled && startsAt != null && !summary.isNullOrBlank()) {
                         events += ParsedIcalEvent(
                             uid = uid,
                             summary = summary.orEmpty(),
@@ -152,16 +156,11 @@ class IcalImporter {
                 else -> {
                     if (!inEvent) return@forEach
 
-                    val separatorIndex = line.indexOf(':')
-                    if (separatorIndex <= 0) return@forEach
-
-                    val property = line.substring(0, separatorIndex)
-                    val value = line.substring(separatorIndex + 1)
-                    val key = property.substringBefore(';').uppercase(Locale.ROOT)
-                    val params = parseParams(property)
+                    val (key, value, params) = parseIcalContentLine(line) ?: return@forEach
 
                     when (key) {
                         "UID" -> uid = unescapeIcalText(value)
+                        "STATUS" -> cancelled = cancelled || value.trim().equals("CANCELLED", ignoreCase = true)
                         "SUMMARY" -> summary = unescapeIcalText(value)
                         "DESCRIPTION" -> description = unescapeIcalText(value)
                         "LOCATION" -> location = unescapeIcalText(value)
@@ -179,14 +178,29 @@ class IcalImporter {
             .map(String::trim)
             .filter(String::isNotEmpty)
 
-        require(lines.firstOrNull() == "BEGIN:VCALENDAR" && lines.lastOrNull() == "END:VCALENDAR") {
+        require(lines.firstOrNull().equals("BEGIN:VCALENDAR", ignoreCase = true) &&
+            lines.lastOrNull().equals("END:VCALENDAR", ignoreCase = true)) {
             "Ungültige iCal-Antwort"
         }
-        require(lines.count { it == "BEGIN:VCALENDAR" } == 1 &&
-            lines.count { it == "END:VCALENDAR" } == 1 &&
-            lines.count { it == "BEGIN:VEVENT" } == lines.count { it == "END:VEVENT" }) {
-            "Unvollständige iCal-Antwort"
+        // Equal counts do not prove that components close in order. A
+        // malformed response must not replace the last imported snapshot.
+        val open = ArrayDeque<String>()
+        for (index in 1 until lines.lastIndex) {
+            val line = lines[index]
+            when {
+                line.startsWith("BEGIN:", ignoreCase = true) -> {
+                    val component = line.substringAfter(':').uppercase(Locale.ROOT)
+                    require(component.isNotBlank() && component != "VCALENDAR" &&
+                        (component != "VEVENT" || open.isEmpty())) { "Unvollständige iCal-Antwort" }
+                    open.addLast(component)
+                }
+                line.startsWith("END:", ignoreCase = true) -> {
+                    val component = line.substringAfter(':').uppercase(Locale.ROOT)
+                    require(open.removeLastOrNull() == component) { "Unvollständige iCal-Antwort" }
+                }
+            }
         }
+        require(open.isEmpty()) { "Unvollständige iCal-Antwort" }
         return lines
     }
 
@@ -203,21 +217,6 @@ class IcalImporter {
         }
 
         return output
-    }
-
-    private fun parseParams(property: String): Map<String, String> {
-        val parts = property.split(';')
-        if (parts.size <= 1) return emptyMap()
-
-        return parts.drop(1)
-            .mapNotNull { part ->
-                val idx = part.indexOf('=')
-                if (idx <= 0) return@mapNotNull null
-                val key = part.substring(0, idx).uppercase(Locale.ROOT)
-                val value = part.substring(idx + 1)
-                key to value
-            }
-            .toMap()
     }
 
     private fun parseDateTime(value: String, tzid: String?): Long? {
