@@ -1,5 +1,6 @@
 """Smoke-test one fictional exam on the workflow's disposable Android emulator."""
 
+import json
 import re
 import struct
 import subprocess
@@ -261,6 +262,99 @@ def check_saved_exam_hidden_by_search(output):
     print("Saved a fictional exam while search excluded it, then used Einblenden to reveal it.")
 
 
+def check_backup_preview_and_restore(output):
+    # Only the disposable emulator receives this entirely fictional backup.
+    # Pass no iCal URL so this test is independent of network access.
+    name = "TestColdown-CI-Backup.json"
+    title = "CIProbeBackupRestore"
+    sample = output / name
+    now = int(time.time() * 1000)
+    exam = {
+        "id": "fixture-restore-only",
+        "title": title,
+        "subject": "Mathematik",
+        "startsAtEpochMillis": now + 86_400_000,
+    }
+    sample.write_text(json.dumps({
+        "schemaVersion": 10,
+        "exportedAtEpochMillis": now,
+        "onboardingDone": True,
+        "onboardingPromptSeen": True,
+        "showSetupGuideCard": False,
+        "exams": [exam, {**exam, "title": "CIProbeDuplicateBackup"}],
+    }), encoding="utf-8")
+    destination = f"/sdcard/Download/{name}"
+    adb("push", str(sample), destination)
+    adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
+        "-d", f"file://{destination}")
+
+    def visible_label(root, *labels):
+        for label in labels:
+            node = text_node(root, label)
+            if node is not None and bounds(node):
+                return node
+        return None
+
+    def document_picker(root):
+        # Result can resume in Downloads or start in Recent after installation.
+        if (node := visible_label(root, name)) is not None:
+            return "file", node
+        for item in root.iter("node"):
+            pkg = item.get("package", "")
+            if not pkg.endswith("documentsui") or not bounds(item):
+                continue
+            if item.get("content-desc") in ("Show roots", "Open navigation drawer", "Wurzeln anzeigen"):
+                return "roots", item
+        return None
+
+    def preview():
+        tap(wait_for(lambda root: visible_label(root, "Optionen", "Einstellungen"), "the settings tab"))
+        settings_search = lambda root: next((
+            node for node in root.iter("node")
+            if node.get("class") == "android.widget.EditText" and bounds(node)
+        ), None)
+        if visible_label(tree(), "Sicherung importieren") is None:
+            tap(wait_for(settings_search, "the settings search field"))
+            adb("shell", "input", "text", "Sicherung%simportieren")
+            adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        tap(wait_for(lambda root: visible_label(root, "Sicherung importieren"), "the backup import action"))
+        role, node = wait_for(document_picker, "the backup fixture or Android's document sources")
+        if role == "roots":
+            tap(node)
+            tap(wait_for(lambda root: visible_label(root, "Downloads", "Download"), "the Downloads source"))
+            node = wait_for(lambda root: visible_label(root, name), "the fictional backup file in Downloads")
+        tap(node)
+        def preview_count(root):
+            if visible_label(root, "Backup-Vorschau") is None:
+                return None
+            return visible_label(root, "Prüfungen: 1")
+        wait_for(preview_count, "the backup preview with one deduplicated exam")
+
+    # The previous test saved a third fictional exam. Verify this known state
+    # again after closing the preview and restarting the app without restoring.
+    restart()
+    find_exam_by_scrolling(TITLE)
+    preview()
+    screenshot(output / "testcoldown-backup-preview.png")
+    tap(wait_for(lambda root: visible_label(root, "Abbrechen"), "cancel the backup preview"))
+    restart()
+    find_exam_by_scrolling(TITLE)
+    find_exam_by_scrolling("3 Prüfungen")
+    print("Backup preview deduplicates the exam count and cancel leaves the original exams intact.")
+
+    preview()
+    tap(wait_for(lambda root: visible_label(root, "Wiederherstellen"), "explicitly restore the fixture"))
+    wait_for(lambda root: root if visible_label(root, "Backup-Vorschau") is None else None,
+             "the restore confirmation to close")
+    tap(wait_for(lambda root: visible_label(root, "Prüfungen"), "return to the exam tab"))
+    find_exam_by_scrolling(title)
+    restart()
+    find_exam_by_scrolling(title)
+    find_exam_by_scrolling("1 Prüfung")
+    screenshot(output / "testcoldown-backup-restored.png")
+    print("Explicit restore replaces the original exams with one deduplicated exam, persisted after restart.")
+
+
 def main():
     output = Path(sys.argv[1])
     output.mkdir(parents=True, exist_ok=True)
@@ -317,6 +411,7 @@ def main():
     screenshot(output / "testcoldown-max-text-persisted.png")
     print("Saved the landscape edit at 200% and found the exact title after restarting offline.")
     check_saved_exam_hidden_by_search(output)
+    check_backup_preview_and_restore(output)
 
 
 if __name__ == "__main__":
