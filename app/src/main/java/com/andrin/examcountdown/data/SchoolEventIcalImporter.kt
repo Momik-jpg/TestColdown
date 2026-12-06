@@ -120,6 +120,7 @@ class SchoolEventIcalImporter(
         val events = mutableListOf<ParsedIcalEvent>()
 
         var inEvent = false
+        var cancelled = false
         var uid: String? = null
         var summary: String? = null
         var description: String? = null
@@ -128,10 +129,18 @@ class SchoolEventIcalImporter(
         var endsAt: ParsedDateTime? = null
         var durationMillis: Long? = null
 
-        lines.forEach { line ->
+        latestStandaloneIcalEventLines(lines) { start, end, duration ->
+            val startDate = parseDateTime(start.value, start.params["TZID"], start.params["VALUE"])
+                ?: return@latestStandaloneIcalEventLines false
+            val endDate = end?.let { parseDateTime(it.value, it.params["TZID"], it.params["VALUE"]) }
+            val endMillis = endDate?.epochMillis
+                ?: duration?.let(::parseDuration)?.let { startDate.epochMillis + it }
+            (endMillis != null && endMillis > startDate.epochMillis) || (startDate.isDateOnly && endDate == null)
+        }.forEach { line ->
             when (line) {
                 "BEGIN:VEVENT" -> {
                     inEvent = true
+                    cancelled = false
                     uid = null
                     summary = null
                     description = null
@@ -166,7 +175,7 @@ class SchoolEventIcalImporter(
                             )
                         }
 
-                    if (inEvent && start != null && end != null && !summary.isNullOrBlank()) {
+                    if (inEvent && !cancelled && start != null && end != null && !summary.isNullOrBlank()) {
                         events += ParsedIcalEvent(
                             uid = uid,
                             summary = summary.orEmpty(),
@@ -184,16 +193,11 @@ class SchoolEventIcalImporter(
                 else -> {
                     if (!inEvent) return@forEach
 
-                    val separatorIndex = line.indexOf(':')
-                    if (separatorIndex <= 0) return@forEach
-
-                    val property = line.substring(0, separatorIndex)
-                    val value = line.substring(separatorIndex + 1)
-                    val key = property.substringBefore(';').uppercase(Locale.ROOT)
-                    val params = parseParams(property)
+                    val (key, value, params) = parseIcalContentLine(line) ?: return@forEach
 
                     when (key) {
                         "UID" -> uid = unescapeIcalText(value)
+                        "STATUS" -> cancelled = cancelled || value.trim().equals("CANCELLED", ignoreCase = true)
                         "SUMMARY" -> summary = unescapeIcalText(value)
                         "DESCRIPTION" -> description = unescapeIcalText(value)
                         "LOCATION" -> location = unescapeIcalText(value)
@@ -305,21 +309,6 @@ class SchoolEventIcalImporter(
         }
 
         return output
-    }
-
-    private fun parseParams(property: String): Map<String, String> {
-        val parts = property.split(';')
-        if (parts.size <= 1) return emptyMap()
-
-        return parts.drop(1)
-            .mapNotNull { part ->
-                val idx = part.indexOf('=')
-                if (idx <= 0) return@mapNotNull null
-                val key = part.substring(0, idx).uppercase(Locale.ROOT)
-                val value = part.substring(idx + 1)
-                key to value
-            }
-            .toMap()
     }
 
     private fun parseDateTime(value: String, tzid: String?, valueType: String?): ParsedDateTime? {
