@@ -477,8 +477,17 @@ def check_encrypted_backup_roundtrip(output):
     proposed = wait_for(proposed_name, "the device's proposed encrypted backup filename")
     select_downloads()
     screenshot(output / "testcoldown-encrypted-save-destination.png")
+
+    # Keep the external picker open while changing configuration. Return
+    # to the app in landscape so its original activity cannot own the result.
+    adb("shell", "wm", "user-rotation", "lock", "1")
+    wait_for(lambda root: label(root, "Save", "SAVE", "Speichern", document=True)
+             if root.get("rotation") == "1" else None, "the backup picker in landscape")
+    screenshot(output / "testcoldown-encrypted-save-landscape.png")
     press("Save", "SAVE", "Speichern", document=True)
-    wait_for(lambda root: label(root, "Zurück"), "settings after writing the encrypted backup")
+    wait_for(lambda root: root if root.get("rotation") == "1" and
+             any(node.get("package") == PKG for node in root.iter("node")) else None,
+             "the app receiving the backup destination in landscape")
 
     def exported_ciphertext(root):
         for node in root.iter("node"):
@@ -514,8 +523,11 @@ def check_encrypted_backup_roundtrip(output):
         raise AssertionError("The app did not create a ciphertext-only fixture archive.")
     if name != proposed:
         raise AssertionError("Android changed the fixture's .ecbkp filename to " + name)
-    print("Android saved a ciphertext-only fixture under the unchanged .ecbkp filename.")
+    print("Android saved a ciphertext-only fixture as .ecbkp after rotation in the file picker.")
 
+    adb("shell", "wm", "user-rotation", "lock", "0")
+    wait_for(lambda root: label(root, "Zurück") if root.get("rotation") == "0" else None,
+             "backup settings again in portrait")
     press("Zurück")
     open_add_dialog()
     tap(wait_for(visible_exam_input, "the title of a new post-backup fixture exam"))
