@@ -12,6 +12,7 @@ PKG = "com.andrin.examcountdown"
 TITLE = "CIProbeMathe"
 LARGE_TITLE = "CIProbeBio"
 LANDSCAPE_TITLE = LARGE_TITLE + "Plus"
+COMPACT_TITLE_LABEL = "Titel der neuen Prüfung"
 DUMP = "/sdcard/testcoldown-ci-window.xml"
 
 
@@ -171,7 +172,7 @@ def check_draft_across_rotation(output):
     adb("shell", "input", "text", "Plus")
 
     def editing_without_clipped_heading(root):
-        if any(n.get("text") == "Neue Prüfung" for n in root.iter("node")):
+        if text_node(root, COMPACT_TITLE_LABEL) is None:
             return None
         node = text_node(root, LANDSCAPE_TITLE)
         box = bounds(node) if node is not None else None
@@ -182,17 +183,8 @@ def check_draft_across_rotation(output):
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     find_exam_by_scrolling(LANDSCAPE_TITLE, min_height=32)
 
-    def restored_heading(root):
-        if editor_at_rotation(1)(root) is None:
-            return None
-        for node in root.iter("node"):
-            if node.get("text") == "Neue Prüfung":
-                box = bounds(node)
-                if box and box[1] >= 24 and box[3] - box[1] >= 25:
-                    return node
-        return None
-
-    wait_for(restored_heading, "the full dialog heading after dismissing the keyboard")
+    wait_for(lambda root: text_node(root, COMPACT_TITLE_LABEL) if editor_at_rotation(1)(root) is not None else None,
+             "the labelled compact field with the keyboard closed")
     screenshot(output / "testcoldown-landscape-edited.png")
 
     adb("shell", "wm", "user-rotation", "lock", "0")
@@ -200,9 +192,11 @@ def check_draft_across_rotation(output):
     def restored(root):
         if editor_at_rotation(0)(root) is None:
             return None
+        if not any(n.get("text") == "Neue Prüfung" for n in root.iter("node")):
+            return None
         return text_node(root, LANDSCAPE_TITLE)
 
-    wait_for(restored, "the edited fictional title after rotating back to portrait")
+    wait_for(restored, "the portrait heading and edited fictional title after rotating back")
     screenshot(output / "testcoldown-draft-restored.png")
     print("The real landscape keyboard edited the draft at 200%; the new title survived rotation.")
 

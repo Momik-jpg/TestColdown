@@ -28,8 +28,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
@@ -1785,7 +1783,6 @@ private fun PlanExamStudySessionsDialog(
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AddExamDialog(
     onDismiss: () -> Unit,
@@ -1887,19 +1884,19 @@ private fun AddExamDialog(
         AppTextField(
             value = title,
             onValueChange = { title = it },
-            label = { Text("Titel / Prüfung") },
+            label = { Text(if (titleFirst) "Titel der neuen Prüfung" else "Titel / Prüfung") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
     }
+    val dialogHeading: @Composable () -> Unit = { Text("Neue Prüfung") }
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = if (landscape) Modifier.widthIn(max = 560.dp).fillMaxWidth(0.94f) else Modifier,
         properties = DialogProperties(usePlatformDefaultWidth = !landscape),
-        title = {
-            // Keep the required field above the on-screen keyboard in short landscape.
-            if (!titleFirst || !WindowInsets.isImeVisible) Text("Neue Prüfung")
-        },
+        // The compact view names the action on its first field instead of taking another row.
+        // Its layout does not depend on keyboard visibility or stale window insets.
+        title = if (titleFirst) null else dialogHeading,
         text = {
             Column(
                 modifier = Modifier
