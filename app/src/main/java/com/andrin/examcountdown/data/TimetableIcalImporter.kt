@@ -209,6 +209,11 @@ class TimetableIcalImporter {
         """(?<![\p{L}\p{M}\p{N}])(?:aufnahme|eignungs|einstufungs|leistungs|kurz)?tests?(?![\p{L}\p{M}\p{N}])"""
     )
 
+    private val nonLessonLabels = setOf(
+        "prüfung", "pruefung", "klausur", "exam", "quiz",
+        "ferien", "urlaub", "abgabe", "event", "anlass"
+    )
+
     private fun isLessonLike(event: ParsedIcalEvent): Boolean {
         val uid = event.uid.orEmpty().lowercase(Locale.ROOT)
         val isCenterboardEntry = uid.contains("@centerboard.ch")
@@ -218,14 +223,13 @@ class TimetableIcalImporter {
         if (uid.contains("pruefung") || uid.contains("termin")) return false
         if (event.startsAtIsDateOnly || event.endsAtIsDateOnly) return false
 
-        val text = listOf(event.summary, event.description.orEmpty())
-            .joinToString(" ")
-            .lowercase(Locale.ROOT)
-        val excludedKeywords = listOf(
-            "prüfung", "pruefung", "klausur", "exam", "quiz",
-            "ferien", "urlaub", "abgabe", "event", "anlass"
-        )
-        if (standaloneTestLabel.containsMatchIn(text) || excludedKeywords.any { text.contains(it) }) return false
+        val title = event.summary.lowercase(Locale.ROOT)
+        if (standaloneTestLabel.containsMatchIn(title) || nonLessonLabels.any { title.contains(it) }) return false
+
+        // Descriptions may just name the lesson topic, e.g. "Unit-Tests schreiben".
+        // Only an explicit category in this field counts as evidence against a lesson.
+        val description = event.description.orEmpty().trim().lowercase(Locale.ROOT)
+        if (description in nonLessonLabels || standaloneTestLabel.matches(description)) return false
 
         val duration = event.endsAtEpochMillis - event.startsAtEpochMillis
         if (duration < 10L * 60L * 1000L) return false
