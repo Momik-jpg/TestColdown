@@ -69,9 +69,15 @@ private val ExamFiltersSaver = listSaver<ExamFilters, String>(
     restore = { ExamFilters(it[0], it[1], ExamWindowFilter.valueOf(it[2]), ExamSortMode.valueOf(it[3])) }
 )
 
+internal class SavedExamNotice(
+    val examId: String,
+    val handle: suspend (hidden: Boolean, reveal: () -> Unit) -> Unit
+)
+
 @Composable
-fun ExamsTabContent(
+internal fun ExamsTabContent(
     state: ExamsTabUiState,
+    savedExamNotice: SavedExamNotice? = null,
     onEvent: (ExamsTabEvent) -> Unit
 ) {
     val exams = state.exams
@@ -105,17 +111,21 @@ fun ExamsTabContent(
             .sortedBy { it.lowercase() }
         listOf(SUBJECT_FILTER_ALL) + subjects
     }
-    LaunchedEffect(subjectOptions) {
-        if (filters.subject !in subjectOptions) {
-            filters = filters.copy(subject = SUBJECT_FILTER_ALL)
-        }
-    }
-
+    // Keep an explicit subject filter even when there are temporarily no matching exams.
     val searchDetails = remember(examPresentations) {
         examPresentations.mapValues { (_, info) -> ExamSearchDetails(info.title, info.subject) }
     }
     val filteredExams = remember(exams, searchDetails, filters, now) {
         filterExams(exams, searchDetails, filters, now)
+    }
+    val savedExam = savedExamNotice?.let { notice -> exams.firstOrNull { it.id == notice.examId } }
+    LaunchedEffect(savedExam?.id) {
+        if (savedExam != null) {
+            val hidden = filteredExams.none { it.id == savedExam.id }
+            savedExamNotice.handle(hidden) {
+                filters = filtersRevealingExam(savedExam, searchDetails, filters, now)
+            }
+        }
     }
     val nextExam = remember(filteredExams, now) { nextUpcomingExam(filteredExams, now) }
     val nextOverall = remember(exams, now) { nextUpcomingExam(exams, now) }
