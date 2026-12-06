@@ -290,9 +290,11 @@ def check_backup_preview_and_restore(output):
 
     def visible_label(root, *labels):
         for label in labels:
-            node = text_node(root, label)
-            if node is not None and bounds(node):
-                return node
+            for node in root.iter("node"):
+                if node.get("class") == "android.widget.EditText" or node.get("enabled", "true") != "true":
+                    continue
+                if label in (node.get("text"), node.get("content-desc")) and bounds(node):
+                    return node
         return None
 
     def document_picker(root):
@@ -315,7 +317,9 @@ def check_backup_preview_and_restore(output):
         ), None)
         if visible_label(tree(), "Sicherung importieren") is None:
             tap(wait_for(settings_search, "the settings search field"))
-            adb("shell", "input", "text", "Sicherung%simportieren")
+            # Search for a substring, so the EditText value cannot imitate the action label.
+            adb("shell", "input", "text", "importieren")
+            wait_for(lambda root: visible_label(root, "Sicherung importieren"), "the matching import action")
             adb("shell", "input", "keyevent", "KEYCODE_BACK")
         tap(wait_for(lambda root: visible_label(root, "Sicherung importieren"), "the backup import action"))
         role, node = wait_for(document_picker, "the backup fixture or Android's document sources")
@@ -346,7 +350,7 @@ def check_backup_preview_and_restore(output):
     tap(wait_for(lambda root: visible_label(root, "Wiederherstellen"), "explicitly restore the fixture"))
     wait_for(lambda root: root if visible_label(root, "Backup-Vorschau") is None else None,
              "the restore confirmation to close")
-    tap(wait_for(lambda root: visible_label(root, "Prüfungen"), "return to the exam tab"))
+    tap(wait_for(lambda root: visible_label(root, "Zurück"), "close settings and return to the exams"))
     find_exam_by_scrolling(title)
     restart()
     find_exam_by_scrolling(title)
