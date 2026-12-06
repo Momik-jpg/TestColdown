@@ -203,6 +203,12 @@ class TimetableIcalImporter {
         return events
     }
 
+    // Test and common assessment compounds are whole words, not fragments
+    // within lessons such as "Protestbewegungen" or "Testumgebung".
+    private val standaloneTestLabel = Regex(
+        """(?<![\p{L}\p{M}\p{N}])(?:aufnahme|eignungs|einstufungs|leistungs|kurz)?tests?(?![\p{L}\p{M}\p{N}])"""
+    )
+
     private fun isLessonLike(event: ParsedIcalEvent): Boolean {
         val uid = event.uid.orEmpty().lowercase(Locale.ROOT)
         val isCenterboardEntry = uid.contains("@centerboard.ch")
@@ -216,10 +222,10 @@ class TimetableIcalImporter {
             .joinToString(" ")
             .lowercase(Locale.ROOT)
         val excludedKeywords = listOf(
-            "prüfung", "pruefung", "test", "klausur", "exam", "quiz",
+            "prüfung", "pruefung", "klausur", "exam", "quiz",
             "ferien", "urlaub", "abgabe", "event", "anlass"
         )
-        if (excludedKeywords.any { keyword -> text.contains(keyword) }) return false
+        if (standaloneTestLabel.containsMatchIn(text) || excludedKeywords.any { text.contains(it) }) return false
 
         val duration = event.endsAtEpochMillis - event.startsAtEpochMillis
         if (duration < 10L * 60L * 1000L) return false
