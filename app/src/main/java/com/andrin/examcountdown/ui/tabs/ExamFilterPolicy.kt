@@ -1,6 +1,10 @@
 package com.andrin.examcountdown.ui.tabs
 
 import com.andrin.examcountdown.model.Exam
+import com.andrin.examcountdown.util.SchoolTime
+import java.text.Normalizer
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Locale
 
 internal const val SUBJECT_FILTER_ALL = "Alle Fächer"
@@ -20,25 +24,50 @@ internal data class ExamFilters(
     val sort: ExamSortMode = ExamSortMode.NEXT_FIRST
 )
 
+internal data class ExamWorkload(val next7: Int, val next30: Int)
+
+private fun schoolWindowEnd(now: Long, days: Int, zone: ZoneId): Long =
+    Instant.ofEpochMilli(now).atZone(zone).plusDays(days.toLong()).toInstant().toEpochMilli()
+
+internal fun examWorkload(exams: List<Exam>, now: Long): ExamWorkload {
+    val in7Days = schoolWindowEnd(now, 7, SchoolTime.schoolZone)
+    val in30Days = schoolWindowEnd(now, 30, SchoolTime.schoolZone)
+    return ExamWorkload(
+        exams.count { it.startsAtEpochMillis in now..in7Days },
+        exams.count { it.startsAtEpochMillis in now..in30Days }
+    )
+}
+
 internal data class ExamSearchDetails(val title: String, val subject: String?)
+
+private val searchWordSeparator = Regex("[\\s\\p{Z}]+")
+private val searchDiacritics = Regex("\\p{M}+")
+
+private fun normalizeSearch(text: String): String =
+    Normalizer.normalize(text, Normalizer.Form.NFD)
+        .replace(searchDiacritics, "")
+        .lowercase(Locale.ROOT)
 
 internal fun filterExams(
     exams: List<Exam>,
     details: Map<String, ExamSearchDetails>,
     filters: ExamFilters,
-    now: Long
+    now: Long,
+    zone: ZoneId = SchoolTime.schoolZone
 ): List<Exam> {
-    val query = filters.query.trim().lowercase(Locale.ROOT)
-    val end = filters.window.maxDaysAhead?.let { now + it * 86_400_000L }
+    val searchTerms = normalizeSearch(filters.query).split(searchWordSeparator).filter { it.isNotEmpty() }
+    val end = filters.window.maxDaysAhead?.let { schoolWindowEnd(now, it, zone) }
     fun title(exam: Exam) = (details[exam.id]?.title ?: exam.title).lowercase(Locale.ROOT)
     fun subject(exam: Exam) = (details[exam.id]?.subject ?: exam.subject).orEmpty()
     val result = exams.filter { exam ->
         val matchesSubject = filters.subject == SUBJECT_FILTER_ALL ||
             subject(exam).equals(filters.subject, ignoreCase = true)
-        val matchesQuery = query.isBlank() ||
-            "${subject(exam)} ${title(exam)} ${exam.location.orEmpty()}"
-                .lowercase(Locale.ROOT).contains(query)
-        matchesSubject && matchesQuery && (end == null || exam.startsAtEpochMillis in now..end)
+        if (!matchesSubject || (end != null && exam.startsAtEpochMillis !in now..end)) {
+            return@filter false
+        }
+        if (searchTerms.isEmpty()) return@filter true
+        val fields = listOf(subject(exam), title(exam), exam.location.orEmpty()).map(::normalizeSearch)
+        searchTerms.all { term -> fields.any { field -> field.contains(term) } }
     }
     return when (filters.sort) {
         ExamSortMode.NEXT_FIRST -> result.sortedBy { it.startsAtEpochMillis }
@@ -56,3 +85,7 @@ internal fun filterExams(
 internal fun nextUpcomingExam(exams: List<Exam>, now: Long): Exam? =
     exams.filter { it.startsAtEpochMillis >= now }
         .minWithOrNull(compareBy<Exam> { it.startsAtEpochMillis }.thenBy { it.id })
+
+
+internal fun examSpotlightHeading(visibleExam: Exam, nextOverall: Exam?): String =
+    if (visibleExam.id == nextOverall?.id) "Nächste Prüfung" else "Nächste Prüfung im Filter"
