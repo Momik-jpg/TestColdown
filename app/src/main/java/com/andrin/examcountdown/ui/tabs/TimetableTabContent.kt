@@ -229,14 +229,17 @@ fun TimetableTabContent(
             .flatMap { block ->
                 block.intervals.asSequence().map { TimetableLiveLesson(block.title, block.location, it) }
             }
+            .distinct()
             .sortedBy { it.interval.startsAtEpochMillis }
             .toList()
     }
-    val activeLesson = remember(visibleLiveLessons, nowMillis) {
-        visibleLiveLessons.firstOrNull { it.interval.isActiveAt(nowMillis) }
+    val activeLessons = remember(visibleLiveLessons, nowMillis) {
+        visibleLiveLessons.filter { it.interval.isActiveAt(nowMillis) }
     }
-    val upcomingLesson = remember(visibleLiveLessons, nowMillis) {
-        visibleLiveLessons.firstOrNull { it.interval.startsAtEpochMillis > nowMillis }
+    val upcomingLessons = remember(visibleLiveLessons, nowMillis) {
+        val future = visibleLiveLessons.asSequence().dropWhile { it.interval.startsAtEpochMillis <= nowMillis }
+        val nextStart = future.firstOrNull()?.interval?.startsAtEpochMillis
+        future.takeWhile { it.interval.startsAtEpochMillis == nextStart }.toList()
     }
 
     LazyColumn(
@@ -332,8 +335,8 @@ fun TimetableTabContent(
         if (viewMode == TimetableViewMode.WEEK) {
             item(key = "now-next-lesson") {
                 TimetableNowNextCard(
-                    activeLesson = activeLesson,
-                    upcomingLesson = upcomingLesson
+                    activeLessons = activeLessons,
+                    upcomingLessons = upcomingLessons
                 )
             }
         }

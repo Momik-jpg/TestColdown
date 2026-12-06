@@ -304,8 +304,8 @@ internal fun TimetableChoiceChip(
 
 @Composable
 internal fun TimetableNowNextCard(
-    activeLesson: TimetableLiveLesson?,
-    upcomingLesson: TimetableLiveLesson?
+    activeLessons: List<TimetableLiveLesson>,
+    upcomingLessons: List<TimetableLiveLesson>
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -329,14 +329,21 @@ internal fun TimetableNowNextCard(
                 fontWeight = FontWeight.SemiBold
             )
 
-            if (activeLesson == null && upcomingLesson == null) {
+            if (activeLessons.isEmpty() && upcomingLessons.isEmpty()) {
                 Text(
                     text = "Keine weitere Lektion.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                activeLesson?.let { lesson ->
+                if (activeLessons.size > 1) {
+                    Text(
+                        text = "${activeLessons.size} Lektionen laufen gleichzeitig",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                activeLessons.forEach { lesson ->
                     TimetableNowNextLessonTile(
                         label = "Jetzt",
                         lesson = lesson,
@@ -346,7 +353,14 @@ internal fun TimetableNowNextCard(
                     )
                 }
 
-                upcomingLesson?.let { lesson ->
+                if (upcomingLessons.size > 1) {
+                    Text(
+                        text = "${upcomingLessons.size} Lektionen starten gleichzeitig",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                upcomingLessons.forEach { lesson ->
                     val lessonDay = Instant.ofEpochMilli(lesson.interval.startsAtEpochMillis)
                         .atZone(ZoneId.of("Europe/Zurich"))
                         .toLocalDate()

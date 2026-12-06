@@ -4,8 +4,10 @@ import android.app.Application
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -115,6 +117,30 @@ class TimetableClockUiTest {
             compose.mainClock.advanceTimeBy(240)
             compose.onNodeWithText("Jetzt").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Nächste").assertDoesNotExist()
+        } finally {
+            SchoolTime.resetNowProviderForTest()
+        }
+    }
+
+    @Test fun weekOverviewShowsAllSimultaneousLessonsWithoutCountingDuplicatesOrCancellations() {
+        val date = LocalDate.of(2026, 12, 7)
+        fun at(hour: Int, minute: Int) = date.atTime(hour, minute).atZone(SchoolTime.schoolZone)
+            .toInstant().toEpochMilli()
+        val clock = AtomicLong(at(8, 35))
+        SchoolTime.nowProvider = clock::get
+        try {
+            val first = TimetableLesson("first", "Fiktive Mathematik", "101", at(8, 0), at(8, 45))
+            val second = TimetableLesson("second", "Fiktive Physik", "102", at(8, 30), at(9, 0))
+            val third = TimetableLesson("third", "Fiktive Biologie", "103", at(9, 15), at(10, 0))
+            val fourth = TimetableLesson("fourth", "Fiktive Geschichte", "104", at(9, 15), at(10, 0))
+            showLessons(listOf(first, second, second.copy(id = "duplicate"), third, fourth,
+                fourth.copy(id = "cancelled", title = "Fiktiv abgesagt", isCancelledSlot = true)))
+            compose.onNodeWithText("Woche").performScrollTo().performClick()
+            compose.onNodeWithText("Jetzt & danach").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("2 Lektionen laufen gleichzeitig").assertIsDisplayed()
+            compose.onAllNodesWithText("Jetzt").assertCountEquals(2)
+            compose.onNodeWithText("2 Lektionen starten gleichzeitig").assertExists()
+            compose.onAllNodesWithText("Nächste").assertCountEquals(2)
         } finally {
             SchoolTime.resetNowProviderForTest()
         }
