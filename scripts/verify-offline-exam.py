@@ -540,8 +540,13 @@ def check_encrypted_backup_roundtrip(output):
     screenshot(output / "testcoldown-encrypted-password-rejected.png")
     enter_fixture_password(password, previous=wrong_password)
     press("Vorschau anzeigen")
-    wait_for(lambda root: label(root, "Prüfungen: 1") if label(root, "Backup prüfen") else None,
-             "the encrypted snapshot preview after retrying the password")
+    def encrypted_preview(root):
+        # A present accessibility leaf may be falsey as an ElementTree node.
+        if label(root, "Backup prüfen") is None:
+            return None
+        return label(root, "Prüfungen: 1")
+
+    wait_for(encrypted_preview, "the encrypted snapshot preview after retrying the password")
     screenshot(output / "testcoldown-encrypted-preview.png")
     press("Wiederherstellen")
     wait_for(lambda root: root if label(root, "Backup prüfen") is None else None,
