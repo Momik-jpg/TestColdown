@@ -582,9 +582,10 @@ def check_grade_average_copy(output):
         return next((node for title in ("Noten", "Notenrechner")
                      if (node := text_node(root, title)) is not None), None)
 
-    tap(wait_for(grades_tab, "the grade calculator tab"))
-    find_exam_by_scrolling("Noten berechnen")
-    find_exam_by_scrolling("Note")
+    def open_grade_editor():
+        tap(wait_for(grades_tab, "the grade calculator tab"))
+        find_exam_by_scrolling("Noten berechnen")
+        find_exam_by_scrolling("Note")
 
     def empty_grade_field(root):
         return next((node for node in root.iter("node")
@@ -594,6 +595,7 @@ def check_grade_average_copy(output):
                      and (box := bounds(node)) is not None
                      and box[3] - box[1] >= 24), None)
 
+    open_grade_editor()
     tap(wait_for(empty_grade_field, "the first editable grade at 200% text"))
     near_four = "3.9999999999999999"
     adb("shell", "input", "text", near_four)
@@ -605,18 +607,26 @@ def check_grade_average_copy(output):
     screenshot(output / "testcoldown-grade-rounded-200pct.png")
     print("At 200% text, the calculator shows what the rounded 4.00 means.", flush=True)
 
-    # Keep the first value and use the other, still empty grade. Moving the
-    # cursor in a clipped field can otherwise leave part of the first value.
-    find_exam_by_scrolling("Note 2", min_height=20, reverse=True)
-    find_exam_by_scrolling("Note", min_height=20)
-    tap(wait_for(empty_grade_field, "the empty second grade at 200% text"))
+    # Start the second scenario in an independent calculator session. Never
+    # try to clear or move the cursor in a horizontally clipped decimal.
+    restart()
+    open_grade_editor()
+    if text_node(tree(), near_four) is not None:
+        raise AssertionError("The grade calculator did not start a fresh session.")
+    tap(wait_for(empty_grade_field, "a fresh empty grade at 200% text"))
     above_six = "6.0000000000000001"
     adb("shell", "input", "text", above_six)
     wait_for(lambda root: text_node(root, above_six), "the typed synthetic grade above six")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
-    find_exam_by_scrolling("Note von 1 bis 6", min_height=24)
+    # Verify the resulting average is withheld, not merely a change of colour.
+    find_exam_by_scrolling(
+        "Korrigiere die markierten Notenzeilen, damit alle Noten in den Schnitt einfliessen.",
+        min_height=30,
+    )
+    if text_node(tree(), "6,00") is not None:
+        raise AssertionError("The invalid grade was rounded to six and counted in the average.")
     screenshot(output / "testcoldown-grade-range-200pct.png")
-    print("At 200% text, the real calculator distinguishes rounded 4.00 from the actual average and rejects a decimal above six.")
+    print("At 200% text, a grade above six is rejected rather than rounded and counted.")
 
 
 def main():
