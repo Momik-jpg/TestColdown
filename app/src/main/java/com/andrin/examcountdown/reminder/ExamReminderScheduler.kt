@@ -89,6 +89,7 @@ object ExamReminderScheduler {
             .setInitialDelay((deliverAtMillis - nowMillis).coerceAtLeast(1L), TimeUnit.MILLISECONDS)
             .setInputData(data)
             .addTag(quietDeliveryTag(examId))
+            .apply { if (snooze) addTag(quietSnoozeTag(examId)) }
             .build()
         WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
             deliverySlotName(examId, startsAtMillis, deliverAtMillis, snooze),
@@ -136,12 +137,18 @@ object ExamReminderScheduler {
             .setInputData(inputData)
             .build()
 
-        WorkManager.getInstance(context).enqueueUniqueWork(
+        val workManager = WorkManager.getInstance(context)
+        workManager.enqueueUniqueWork(
             snoozeWorkName(examId),
             ExistingWorkPolicy.REPLACE,
             request
         )
+        // A previous snooze may have finished by queuing a separate quiet-end
+        // delivery. Replacing its original work does not cancel that delivery.
+        workManager.cancelAllWorkByTag(quietSnoozeTag(examId))
     }
+
+    private fun quietSnoozeTag(examId: String): String = "exam-reminder-quiet-snooze-tag-$examId"
 
     private data class ReminderTrigger(
         val triggerAtMillis: Long,

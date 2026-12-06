@@ -94,6 +94,22 @@ class QuietHoursDeliveryTest {
             .get(10, TimeUnit.SECONDS).count { it.state == WorkInfo.State.ENQUEUED })
     }
 
+    @Test fun anotherSnoozeReplacesTheDeferredSnoozeWithoutTouchingAutomaticReminders() = runBlocking {
+        val (exam, quiet) = createExam(enabled = true)
+        ExamReminderScheduler.scheduleExamReminder(app, exam, quiet)
+        runWorker(exam)
+        runWorker(exam, snooze = true)
+        assertEquals(2, pending(exam.id))
+        assertEquals(3, activeScheduled(exam.id))
+
+        ExamReminderScheduler.scheduleSnoozeReminder(app, exam.id, exam.startsAtEpochMillis, delayMinutes = 30L)
+        val workManager = WorkManager.getInstance(app)
+        assertEquals(1, workManager.getWorkInfosForUniqueWork(snoozeWorkName(exam.id))
+            .get(10, TimeUnit.SECONDS).count { it.state == WorkInfo.State.ENQUEUED })
+        assertEquals("A replacement snooze should not leave the prior quiet-end delivery", 2, activeScheduled(exam.id))
+        assertEquals("The automatic quiet-end delivery must survive", 1, pending(exam.id))
+    }
+
     private fun activeScheduled(examId: String): Int {
         val workManager = WorkManager.getInstance(app)
         val regular = workManager.getWorkInfosByTag("exam-reminder-tag-$examId").get(10, TimeUnit.SECONDS)
