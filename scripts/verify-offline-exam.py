@@ -11,6 +11,7 @@ from pathlib import Path
 PKG = "com.andrin.examcountdown"
 TITLE = "CIProbeMathe"
 LARGE_TITLE = "CIProbeBio"
+LANDSCAPE_TITLE = LARGE_TITLE + "Plus"
 DUMP = "/sdcard/testcoldown-ci-window.xml"
 
 
@@ -149,16 +150,44 @@ def check_draft_across_rotation(output):
     if width <= height:
         raise RuntimeError("Android reported landscape without a landscape-sized screenshot")
 
+    def title_field(root):
+        node = text_node(root, LARGE_TITLE)
+        if node is not None and node.get("class") == "android.widget.EditText":
+            return node
+        return None
+
+    # Prove the landscape field accepts edits with the actual software keyboard.
+    adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
+    tap(wait_for(title_field, "the landscape title field"))
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        status = adb("shell", "dumpsys", "input_method")
+        if re.search(r"\bmInputShown=true\b", status):
+            break
+        time.sleep(0.5)
+    else:
+        raise RuntimeError("The Android software keyboard did not open in landscape.")
+    adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
+    adb("shell", "input", "text", "Plus")
+    screenshot(output / "testcoldown-landscape-keyboard.png")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find_exam_by_scrolling(LANDSCAPE_TITLE, min_height=32)
+    screenshot(output / "testcoldown-landscape-edited.png")
+
     adb("shell", "wm", "user-rotation", "lock", "0")
 
     def restored(root):
         if editor_at_rotation(0)(root) is None:
             return None
-        return text_node(root, LARGE_TITLE)
+        return text_node(root, LANDSCAPE_TITLE)
 
-    wait_for(restored, "the unsaved fictional title after rotating back to portrait")
+    wait_for(restored, "the edited fictional title after rotating back to portrait")
     screenshot(output / "testcoldown-draft-restored.png")
-    print("The unsaved title was reachable in landscape at 200% and retained on return to portrait.")
+    print("The real landscape keyboard edited the draft at 200%; the new title survived rotation.")
+
+    adb("shell", "wm", "user-rotation", "lock", "1")
+    wait_for(editor_at_rotation(1), "the edited draft before saving in landscape")
+    find_exam_by_scrolling(LANDSCAPE_TITLE, min_height=32)
 
 
 def large_text_overview(root):
@@ -214,19 +243,22 @@ def main():
     wait_for(lambda x: text_node(x, LARGE_TITLE), "the typed title at maximum text size")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     check_draft_across_rotation(output)
-    tap(wait_for(lambda x: text_node(x, "Speichern"), "the enabled Save action at maximum text size"))
+    tap(wait_for(lambda x: text_node(x, "Speichern"), "the Save action in landscape at maximum text size"))
+    wait_for(lambda x: text_node(x, "Neue Prüfung") if text_node(x, "Abbrechen") is None else None,
+             "the landscape overview after saving")
+    adb("shell", "wm", "user-rotation", "lock", "0")
     def overview_after_second_exam(root):
         if text_node(root, "Abbrechen") is not None:
             return None
-        new_exam = text_node(root, LARGE_TITLE)
+        new_exam = text_node(root, LANDSCAPE_TITLE)
         return new_exam if new_exam is not None else text_node(root, TITLE)
 
     wait_for(overview_after_second_exam, "the overview after saving at maximum text size")
     restart()
     wait_for(overview_after_second_exam, "the overview after a second restart at maximum text size")
-    find_exam_by_scrolling(LARGE_TITLE)
+    find_exam_by_scrolling(LANDSCAPE_TITLE)
     screenshot(output / "testcoldown-max-text-persisted.png")
-    print("Created another fictional exam at 200% and found it after restart using the real scrolling list.")
+    print("Saved the landscape edit at 200% and found the exact title after restarting offline.")
 
 
 if __name__ == "__main__":
