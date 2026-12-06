@@ -369,24 +369,33 @@ def check_backup_preview_and_restore(output):
 
     wait_for(dialog_actions, "the pinned replacement warning and both choices at 200%")
     screenshot(output / "testcoldown-backup-preview-200pct.png")
-    root = tree()
-    first_count = visible_label(root, "Prüfungen: 1")
-    if first_count is None:
-        raise AssertionError("The backup preview must initially show the exam count.")
-    left, y_start, right, _ = bounds(first_count)
-    _, button_top, _, _ = bounds(dialog_actions(root))
-    x = (left + right) // 2
-    if button_top - 24 <= y_start + 18:
-        raise AssertionError("The preview has no usable scrolling area at 200%.")
-    for _ in range(3):
-        adb("shell", "input", "swipe", str(x), str(button_top - 24), str(x), str(y_start + 18), "400")
-
     def footer_and_actions(root):
         detail = visible_label(root, settings)
         restore = dialog_actions(root)
         if detail is None or restore is None or bounds(detail)[3] - bounds(detail)[1] < 92:
             return None
         return restore
+
+    for _ in range(3):
+        root = tree()
+        if footer_and_actions(root) is not None:
+            break
+        # The gap above the action buttons is outside the scrolling content.
+        # Start inside the clipped detail row, not relative to the action buttons.
+        below = visible_label(root, settings)
+        if below is None:
+            below = visible_label(root, "Änderungen am Stundenplan: 0")
+        caution = visible_label(root, warning)
+        if below is None or caution is None:
+            raise AssertionError("No visible preview content to scroll at 200%.")
+        l, t, r, b = bounds(below)
+        _, _, _, fixed_bottom = bounds(caution)
+        x, start = (l + r) // 2, max(t, b - 12)
+        end = fixed_bottom + 36
+        if start - end < 60:
+            raise AssertionError(f"No usable preview scroll gesture: {start} to {end}.")
+        print(f"Scrolling within the preview: x={x}, y={start} to {end} (detail bounds {l, t, r, b}).")
+        adb("shell", "input", "swipe", str(x), str(start), str(x), str(end), "400")
 
     restore = wait_for(footer_and_actions, "the complete settings explanation after scrolling at 200%")
     screenshot(output / "testcoldown-backup-preview-200pct-scrolled.png")
