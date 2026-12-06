@@ -5,6 +5,7 @@ import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import androidx.work.await
 import com.andrin.examcountdown.data.ExamRepository
 import com.andrin.examcountdown.data.QuietHoursConfig
 import com.andrin.examcountdown.model.Exam
@@ -68,8 +69,35 @@ object ExamReminderScheduler {
         // Keep deliberate snoozes through ordinary rescheduling, but cancel even
         // legacy untagged snoozes when their exam or reminder is replaced.
         WorkManager.getInstance(context).cancelUniqueWork(snoozeWorkName(examId))
+        WorkManager.getInstance(context).cancelAllWorkByTag(quietDeliveryTag(examId))
         ExamNotificationManager.dismissReminder(context, examId)
     }
+
+    internal suspend fun deferDeliveryUntilQuietHoursEnd(
+        context: Context,
+        examId: String,
+        startsAtMillis: Long,
+        deliverAtMillis: Long,
+        nowMillis: Long
+    ) {
+        val data = Data.Builder()
+            .putString(ExamReminderWorker.KEY_EXAM_ID, examId)
+            .putLong(ExamReminderWorker.KEY_STARTS_AT, startsAtMillis)
+            .putString(ExamReminderWorker.KEY_REMINDER_LABEL, "Nach stiller Zeit")
+            .build()
+        val request = OneTimeWorkRequestBuilder<ExamReminderWorker>()
+            .setInitialDelay((deliverAtMillis - nowMillis).coerceAtLeast(1L), TimeUnit.MILLISECONDS)
+            .setInputData(data)
+            .addTag(quietDeliveryTag(examId))
+            .build()
+        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+            "exam-reminder-quiet-$examId-$deliverAtMillis",
+            ExistingWorkPolicy.KEEP,
+            request
+        ).await()
+    }
+
+    internal fun quietDeliveryTag(examId: String): String = "exam-reminder-quiet-tag-$examId"
 
     fun syncFromStoredExams(context: Context) {
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
