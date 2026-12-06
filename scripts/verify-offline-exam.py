@@ -586,7 +586,7 @@ def check_grade_average_copy(output):
     find_exam_by_scrolling("Noten berechnen")
     find_exam_by_scrolling("Note")
 
-    def first_grade_field(root):
+    def empty_grade_field(root):
         return next((node for node in root.iter("node")
                      if node.get("package") == PKG
                      and node.get("class") == "android.widget.EditText"
@@ -594,7 +594,7 @@ def check_grade_average_copy(output):
                      and (box := bounds(node)) is not None
                      and box[3] - box[1] >= 24), None)
 
-    tap(wait_for(first_grade_field, "the first editable grade at 200% text"))
+    tap(wait_for(empty_grade_field, "the first editable grade at 200% text"))
     near_four = "3.9999999999999999"
     adb("shell", "input", "text", near_four)
     wait_for(lambda root: text_node(root, near_four), "the typed synthetic grade below four")
@@ -603,9 +603,13 @@ def check_grade_average_copy(output):
     if text_node(tree(), "Bestanden · ab Note 4.0") is not None:
         raise AssertionError("The calculator must not declare a promotion result.")
     screenshot(output / "testcoldown-grade-rounded-200pct.png")
+    print("At 200% text, the calculator shows what the rounded 4.00 means.", flush=True)
 
-    tap(find_exam_by_scrolling(near_four, min_height=24, reverse=True))
-    adb("shell", "input", "keyevent", "KEYCODE_MOVE_END", *(["KEYCODE_DEL"] * len(near_four)))
+    # Keep the first value and use the other, still empty grade. Moving the
+    # cursor in a clipped field can otherwise leave part of the first value.
+    find_exam_by_scrolling("Note 2", min_height=20, reverse=True)
+    find_exam_by_scrolling("Note", min_height=20)
+    tap(wait_for(empty_grade_field, "the empty second grade at 200% text"))
     above_six = "6.0000000000000001"
     adb("shell", "input", "text", above_six)
     wait_for(lambda root: text_node(root, above_six), "the typed synthetic grade above six")
