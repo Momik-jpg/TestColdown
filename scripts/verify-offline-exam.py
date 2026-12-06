@@ -411,6 +411,123 @@ def check_backup_preview_and_restore(output):
     print("Explicit restore at 200% replaces the original exams with one deduplicated exam, persisted after restart.")
 
 
+def check_encrypted_backup_roundtrip(output):
+    # A fixture password is used only on the disposable, offline CI emulator.
+    password, wrong_password = "CIOnlyBackup42", "WrongFixture42"
+    extra_exam = "CIProbeAfterEncryptedExport"
+    name_pattern = re.compile(r"examcountdown-backup-[0-9]+[.]ecbkp\Z")
+
+    def label(root, *names, document=False):
+        for node in root.iter("node"):
+            if (not bounds(node) or node.get("enabled") == "false"
+                    or node.get("class") == "android.widget.EditText"):
+                continue
+            if document and not node.get("package", "").endswith("documentsui"):
+                continue
+            if any(value in names for value in (node.get("text"), node.get("content-desc"))):
+                return node
+        return None
+
+    def press(*names, document=False):
+        tap(wait_for(lambda root: label(root, *names, document=document), " / ".join(names)))
+
+    def settings_action(action, search):
+        press("Optionen", "Einstellungen")
+        if label(tree(), action) is None:
+            def search_field(root):
+                return next((n for n in root.iter("node")
+                             if n.get("class") == "android.widget.EditText" and bounds(n)), None)
+            tap(wait_for(search_field, "the settings search input"))
+            adb("shell", "input", "text", search)
+            wait_for(lambda root: text_node(root, search), "the settings search query")
+            adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        press(action)
+
+    def enter_fixture_password(value, previous=""):
+        def field(root):
+            return next((n for n in root.iter("node") if n.get("class") == "android.widget.EditText"
+                         and n.get("password") == "true" and bounds(n)), None)
+        tap(wait_for(field, "the masked fixture password field"))
+        if previous:
+            adb("shell", "input", "keyevent", "KEYCODE_MOVE_END", *(["KEYCODE_DEL"] * len(previous)))
+        adb("shell", "input", "text", value)
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+
+    def select_downloads():
+        if label(tree(), "Downloads", "Download", document=True) is None:
+            press("Show roots", "Open navigation drawer", "Wurzeln anzeigen", document=True)
+        press("Downloads", "Download", document=True)
+
+    adb("shell", "settings", "put", "system", "font_scale", "1.0")
+    restart()
+    find_exam_by_scrolling("1 Prüfung")
+    settings_action("Sicherung exportieren", "exportieren")
+    wait_for(lambda root: label(root, "Backup Export"), "the app's backup export dialog")
+    enter_fixture_password(password)
+    press("Exportieren")
+
+    def proposed_name(root):
+        for node in root.iter("node"):
+            name = node.get("text", "")
+            if node.get("package", "").endswith("documentsui") and name_pattern.fullmatch(name):
+                return name
+        return None
+
+    name = wait_for(proposed_name, "the device's proposed encrypted backup filename")
+    select_downloads()
+    press("Save", "SAVE", "Speichern", document=True)
+    wait_for(lambda root: label(root, "Zurück"), "settings after writing the encrypted backup")
+    def exported_ciphertext(_root):
+        try:
+            return adb("shell", "cat", f"/sdcard/Download/{name}").strip() or None
+        except subprocess.CalledProcessError:
+            return None
+
+    payload = wait_for(exported_ciphertext, "the app's encrypted backup in Downloads")
+    if not payload.startswith("ECBKP1:") or "CIProbeBackupRestore" in payload:
+        raise AssertionError("The app did not create a ciphertext-only fixture archive.")
+
+    press("Zurück")
+    open_add_dialog()
+    tap(wait_for(visible_exam_input, "the title of a new post-backup fixture exam"))
+    adb("shell", "input", "text", extra_exam)
+    wait_for(lambda root: text_node(root, extra_exam), "the exam entered after exporting")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    press("Speichern")
+    find_exam_by_scrolling(extra_exam)
+
+    restart()
+    find_exam_by_scrolling("2 Prüfungen")
+    settings_action("Sicherung importieren", "importieren")
+    document_file = lambda root: label(root, name, document=True)
+    if document_file(tree()) is None:
+        select_downloads()
+    tap(wait_for(document_file, "the encrypted backup produced by the app"))
+
+    wait_for(lambda root: label(root, "Backup öffnen"), "the password prompt for the encrypted file")
+    enter_fixture_password(wrong_password)
+    press("Vorschau anzeigen")
+    fail = "Backup konnte nicht entschlüsselt werden. Prüfe das Passwort."
+    wait_for(lambda root: label(root, fail), "a rejected wrong fixture password without restore")
+    screenshot(output / "testcoldown-encrypted-password-rejected.png")
+    enter_fixture_password(password, previous=wrong_password)
+    press("Vorschau anzeigen")
+    wait_for(lambda root: label(root, "Prüfungen: 1") if label(root, "Backup prüfen") else None,
+             "the encrypted snapshot preview after retrying the password")
+    screenshot(output / "testcoldown-encrypted-preview.png")
+    press("Wiederherstellen")
+    wait_for(lambda root: root if label(root, "Backup prüfen") is None else None,
+             "the encrypted restore confirmation to close")
+    press("Zurück")
+    restart()
+    find_exam_by_scrolling("CIProbeBackupRestore")
+    find_exam_by_scrolling("1 Prüfung")
+    if text_node(tree(), extra_exam) is not None:
+        raise AssertionError("The later exam was unexpectedly kept by the fixture restore.")
+    screenshot(output / "testcoldown-encrypted-restored.png")
+    print("App-exported encrypted backup: wrong password rejected, correct retry previewed, explicit restore persisted.")
+
+
 def main():
     output = Path(sys.argv[1])
     output.mkdir(parents=True, exist_ok=True)
@@ -468,6 +585,7 @@ def main():
     print("Saved the landscape edit at 200% and found the exact title after restarting offline.")
     check_saved_exam_hidden_by_search(output)
     check_backup_preview_and_restore(output)
+    check_encrypted_backup_roundtrip(output)
 
 
 if __name__ == "__main__":
