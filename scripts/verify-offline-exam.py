@@ -329,7 +329,7 @@ def check_backup_preview_and_restore(output):
             node = wait_for(lambda root: visible_label(root, name), "the fictional backup file in Downloads")
         tap(node)
         def preview_count(root):
-            if visible_label(root, "Backup-Vorschau") is None:
+            if visible_label(root, "Backup prüfen") is None:
                 return None
             return visible_label(root, "Prüfungen: 1")
         wait_for(preview_count, "the backup preview with one deduplicated exam")
@@ -354,29 +354,44 @@ def check_backup_preview_and_restore(output):
     wait_for(lambda root: visible_label(root, "Neue Prüfung"), "the exam overview at 200%")
     preview()
 
-    warning = ("Beim Wiederherstellen werden die vorhandenen Einträge ersetzt. "
-               "Einstellungen aus der Sicherung werden übernommen.")
+    warning = "Vorhandene Einträge werden ersetzt."
+    settings = "Einstellungen aus der Sicherung werden übernommen."
 
-    def readable_large_preview(root):
-        labels = ("Prüfungen: 1", "Lektionen: 0", "Termine: 0", "Stundenplanänderungen: 0",
-                  warning, "Abbrechen", "Wiederherstellen")
-        nodes = [visible_label(root, label) for label in labels]
-        if any(node is None for node in nodes):
+    def dialog_actions(root):
+        keep = visible_label(root, "Abbrechen")
+        replace = visible_label(root, "Wiederherstellen")
+        caution = visible_label(root, warning)
+        if not all(node is not None for node in (keep, replace, caution)):
             return None
-        boxes = [bounds(node) for node in nodes]
-        if any(not box or box[2] <= box[0] or box[3] <= box[1] for box in boxes):
+        if bounds(caution)[3] - bounds(caution)[1] < 62:
             return None
-        # At 200%, the long warning should have space for several visible lines,
-        # not just report a clipped accessibility node.
-        warning_box = boxes[-3]
-        if warning_box[3] - warning_box[1] < 72:
-            return None
-        return nodes[-1]
+        return replace
 
-    restore = wait_for(readable_large_preview, "both backup choices and the replacement warning at 200%")
+    wait_for(dialog_actions, "the pinned replacement warning and both choices at 200%")
     screenshot(output / "testcoldown-backup-preview-200pct.png")
+    root = tree()
+    first_count = visible_label(root, "Prüfungen: 1")
+    if first_count is None:
+        raise AssertionError("The backup preview must initially show the exam count.")
+    left, y_start, right, _ = bounds(first_count)
+    _, button_top, _, _ = bounds(dialog_actions(root))
+    x = (left + right) // 2
+    if button_top - 24 <= y_start + 18:
+        raise AssertionError("The preview has no usable scrolling area at 200%.")
+    for _ in range(3):
+        adb("shell", "input", "swipe", str(x), str(button_top - 24), str(x), str(y_start + 18), "400")
+
+    def footer_and_actions(root):
+        detail = visible_label(root, settings)
+        restore = dialog_actions(root)
+        if detail is None or restore is None or bounds(detail)[3] - bounds(detail)[1] < 92:
+            return None
+        return restore
+
+    restore = wait_for(footer_and_actions, "the complete settings explanation after scrolling at 200%")
+    screenshot(output / "testcoldown-backup-preview-200pct-scrolled.png")
     tap(restore)
-    wait_for(lambda root: root if visible_label(root, "Backup-Vorschau") is None else None,
+    wait_for(lambda root: root if visible_label(root, "Backup prüfen") is None else None,
              "the restore confirmation to close")
     tap(wait_for(lambda root: visible_label(root, "Zurück"), "close settings and return to the exams"))
     find_exam_by_scrolling(title)
