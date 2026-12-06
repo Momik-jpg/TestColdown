@@ -111,7 +111,7 @@ def bounds(node):
     return values
 
 
-def find_exam_by_scrolling(title, min_height=1):
+def find_exam_by_scrolling(title, min_height=1, reverse=False):
     for _ in range(8):
         root = wait_for(lambda current: current, "the exam list while scrolling")
         found = text_node(root, title)
@@ -128,9 +128,11 @@ def find_exam_by_scrolling(title, min_height=1):
         x0, y0, x1, y1 = max(containers, key=lambda box: box[3] - box[1])
         middle = (x0 + x1) // 2
         height = y1 - y0
-        adb("shell", "input", "swipe", str(middle), str(y0 + height * 4 // 5),
-            str(middle), str(y0 + height // 5), "450")
-    raise RuntimeError("The second fictional exam was not found after scrolling the list")
+        start, end = y0 + height * 4 // 5, y0 + height // 5
+        if reverse:
+            start, end = end, start
+        adb("shell", "input", "swipe", str(middle), str(start), str(middle), str(end), "450")
+    raise RuntimeError(f"The fictional value {title} was not found after scrolling the view")
 
 
 def editor_at_rotation(rotation):
@@ -219,6 +221,46 @@ def large_text_overview(root):
     return add
 
 
+
+def check_saved_exam_hidden_by_search(output):
+    adb("shell", "settings", "put", "system", "font_scale", "1.0")
+    restart()
+    wait_for(lambda root: text_node(root, "Neue Prüfung"), "the ordinary-size exam overview")
+    find_exam_by_scrolling("Suchen", min_height=14)
+
+    def edit_search_field(root):
+        fields = [node for node in root.iter("node")
+                  if node.get("class") == "android.widget.EditText" and bounds(node)]
+        return fields[0] if len(fields) == 1 else None
+
+    tap(wait_for(edit_search_field, "the exam search field"))
+    search = "CIProbeNoMatch"
+    adb("shell", "input", "text", search)
+    wait_for(lambda root: text_node(root, search), "the active query that excludes the next new exam")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    wait_for(lambda root: text_node(root, "0 Prüfungen"), "the empty filtered results")
+    tap(wait_for(lambda root: text_node(root, "Neue Prüfung"), "the add action while search is active"))
+    tap(wait_for(visible_exam_input, "the title field for the filtered save"))
+    fresh_title = "CIProbeFilter"
+    adb("shell", "input", "text", fresh_title)
+    wait_for(lambda root: text_node(root, fresh_title), "the fictional title under an active search")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    tap(wait_for(lambda root: text_node(root, "Speichern"), "the save action for the filtered exam"))
+
+    def hidden_exam_notice(root):
+        if text_node(root, fresh_title) is not None or text_node(root, "Abbrechen") is not None:
+            return None
+        return text_node(root, "Einblenden")
+
+    reveal = wait_for(hidden_exam_notice, "an explicit filtered-save notice before removing any filter")
+    screenshot(output / "testcoldown-filtered-save.png")
+    tap(reveal)
+    find_exam_by_scrolling("Nächste Prüfung", reverse=True)
+    find_exam_by_scrolling(fresh_title)
+    screenshot(output / "testcoldown-filtered-revealed.png")
+    print("Saved a fictional exam while search excluded it, then used Einblenden to reveal it.")
+
+
 def main():
     output = Path(sys.argv[1])
     output.mkdir(parents=True, exist_ok=True)
@@ -274,6 +316,7 @@ def main():
     find_exam_by_scrolling(LANDSCAPE_TITLE)
     screenshot(output / "testcoldown-max-text-persisted.png")
     print("Saved the landscape edit at 200% and found the exact title after restarting offline.")
+    check_saved_exam_hidden_by_search(output)
 
 
 if __name__ == "__main__":
