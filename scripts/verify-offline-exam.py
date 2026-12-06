@@ -346,8 +346,36 @@ def check_backup_preview_and_restore(output):
     find_exam_by_scrolling("3 Prüfungen")
     print("Backup preview deduplicates the exam count and cancel leaves the original exams intact.")
 
+    # Test the destructive choice at the maximum supported text size as well.
+    adb("shell", "settings", "put", "system", "font_scale", "2.0")
+    if adb("shell", "settings", "get", "system", "font_scale").strip() != "2.0":
+        raise RuntimeError("The emulator did not accept the maximum text size for restore")
+    restart()
+    wait_for(lambda root: visible_label(root, "Neue Prüfung"), "the exam overview at 200%")
     preview()
-    tap(wait_for(lambda root: visible_label(root, "Wiederherstellen"), "explicitly restore the fixture"))
+
+    warning = ("Beim Wiederherstellen werden die vorhandenen Einträge ersetzt. "
+               "Einstellungen aus der Sicherung werden übernommen.")
+
+    def readable_large_preview(root):
+        labels = ("Prüfungen: 1", "Lektionen: 0", "Termine: 0", "Stundenplanänderungen: 0",
+                  warning, "Abbrechen", "Wiederherstellen")
+        nodes = [visible_label(root, label) for label in labels]
+        if any(node is None for node in nodes):
+            return None
+        boxes = [bounds(node) for node in nodes]
+        if any(not box or box[2] <= box[0] or box[3] <= box[1] for box in boxes):
+            return None
+        # At 200%, the long warning should have space for several visible lines,
+        # not just report a clipped accessibility node.
+        warning_box = boxes[-3]
+        if warning_box[3] - warning_box[1] < 72:
+            return None
+        return nodes[-1]
+
+    restore = wait_for(readable_large_preview, "both backup choices and the replacement warning at 200%")
+    screenshot(output / "testcoldown-backup-preview-200pct.png")
+    tap(restore)
     wait_for(lambda root: root if visible_label(root, "Backup-Vorschau") is None else None,
              "the restore confirmation to close")
     tap(wait_for(lambda root: visible_label(root, "Zurück"), "close settings and return to the exams"))
@@ -356,7 +384,7 @@ def check_backup_preview_and_restore(output):
     find_exam_by_scrolling(title)
     find_exam_by_scrolling("1 Prüfung")
     screenshot(output / "testcoldown-backup-restored.png")
-    print("Explicit restore replaces the original exams with one deduplicated exam, persisted after restart.")
+    print("Explicit restore at 200% replaces the original exams with one deduplicated exam, persisted after restart.")
 
 
 def main():
