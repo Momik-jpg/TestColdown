@@ -512,8 +512,9 @@ def check_encrypted_backup_roundtrip(output):
     name, payload = wait_for(exported_ciphertext, "the app's encrypted fixture in local document storage")
     if not payload.startswith("ECBKP1:") or "CIProbeBackupRestore" in payload:
         raise AssertionError("The app did not create a ciphertext-only fixture archive.")
-    print("Android saved a ciphertext-only fixture; the app-proposed filename was retained:",
-          name == proposed)
+    if name != proposed:
+        raise AssertionError("Android changed the fixture's .ecbkp filename to " + name)
+    print("Android saved a ciphertext-only fixture under the unchanged .ecbkp filename.")
 
     press("Zurück")
     open_add_dialog()

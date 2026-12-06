@@ -481,7 +481,7 @@ fun ExamCountdownScreen(
     }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
+        contract = CreateBackupDocument()
     ) { uri ->
         val backupJson = pendingBackupJson ?: return@rememberLauncherForActivityResult
         pendingBackupJson = null
@@ -849,7 +849,7 @@ fun ExamCountdownScreen(
             }
             SettingsAction.BACKUP_IMPORT -> {
                 if (backupImportJob?.isActive != true && !backupRestoreInProgress) {
-                    importBackupLauncher.launch(arrayOf("application/json", "text/plain"))
+                    importBackupLauncher.launch(backupImportMimeTypes())
                 }
             }
             SettingsAction.SYNC_STATUS -> Unit // The dedicated switch handles this preference.
@@ -961,9 +961,8 @@ fun ExamCountdownScreen(
                             }
                         }.onSuccess { payload ->
                             pendingBackupJson = payload
-                            val suffix = if (exportMode == BackupExportMode.UNENCRYPTED) "json" else "ecbkp"
                             exportBackupLauncher.launch(
-                                "examcountdown-backup-${System.currentTimeMillis()}.$suffix"
+                                BackupDocumentRequest(exportMode, System.currentTimeMillis())
                             )
                         }.onFailure { throwable ->
                             val error = throwable.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
