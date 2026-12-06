@@ -576,6 +576,45 @@ def check_encrypted_backup_roundtrip(output):
     print("App-exported encrypted backup: wrong password rejected, correct retry previewed, explicit restore persisted.")
 
 
+
+def check_grade_average_copy(output):
+    def grades_tab(root):
+        return next((node for title in ("Noten", "Notenrechner")
+                     if (node := text_node(root, title)) is not None), None)
+
+    tap(wait_for(grades_tab, "the grade calculator tab"))
+    find_exam_by_scrolling("Noten berechnen")
+    find_exam_by_scrolling("Note")
+
+    def first_grade_field(root):
+        return next((node for node in root.iter("node")
+                     if node.get("package") == PKG
+                     and node.get("class") == "android.widget.EditText"
+                     and node.get("text") in (None, "", "Note", "z. B. 5.25")
+                     and (box := bounds(node)) is not None
+                     and box[3] - box[1] >= 24), None)
+
+    tap(wait_for(first_grade_field, "the first editable grade at 200% text"))
+    near_four = "3.9999999999999999"
+    adb("shell", "input", "text", near_four)
+    wait_for(lambda root: text_node(root, near_four), "the typed synthetic grade below four")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find_exam_by_scrolling("Gerundet 4,00 · ungerundet unter 4,0", min_height=30)
+    if text_node(tree(), "Bestanden · ab Note 4.0") is not None:
+        raise AssertionError("The calculator must not declare a promotion result.")
+    screenshot(output / "testcoldown-grade-rounded-200pct.png")
+
+    tap(find_exam_by_scrolling(near_four, min_height=24, reverse=True))
+    adb("shell", "input", "keyevent", "KEYCODE_MOVE_END", *(["KEYCODE_DEL"] * len(near_four)))
+    above_six = "6.0000000000000001"
+    adb("shell", "input", "text", above_six)
+    wait_for(lambda root: text_node(root, above_six), "the typed synthetic grade above six")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find_exam_by_scrolling("Note von 1 bis 6", min_height=24)
+    screenshot(output / "testcoldown-grade-range-200pct.png")
+    print("At 200% text, the real calculator distinguishes rounded 4.00 from the actual average and rejects a decimal above six.")
+
+
 def main():
     output = Path(sys.argv[1])
     output.mkdir(parents=True, exist_ok=True)
@@ -634,6 +673,7 @@ def main():
     check_saved_exam_hidden_by_search(output)
     check_backup_preview_and_restore(output)
     check_encrypted_backup_roundtrip(output)
+    check_grade_average_copy(output)
 
 
 if __name__ == "__main__":
