@@ -1,0 +1,58 @@
+name: Android Preview startup
+
+on:
+  push:
+    branches: ["qa/preview-emulator-startup-2026-12-07"]
+
+permissions:
+  contents: read
+
+jobs:
+  preview-startup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Checkout the exact review commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Verify stock emulator access and prepare a clean Android 14 image
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            echo "::error::The standard hosted runner has no usable /dev/kvm access. Android startup was not tested."
+            exit 1
+          fi
+          sdk="${ANDROID_HOME:?Android SDK is not installed}"
+          image="system-images;android-34;google_apis;x86_64"
+          sdkmanager "${image}" emulator
+          "$sdk/emulator/emulator" -accel-check
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/testcoldown-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | avdmanager create avd --force --name TestColdownPreview --package "$image"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+
+      - name: Build only the separately signed Preview
+        shell: bash
+        run: bash ./gradlew :app:assemblePreview --no-daemon
+
+      - name: Start Preview on the fresh device and verify visible UI
+        shell: bash
+        run: bash scripts/check-preview-startup.sh .build/app/outputs/apk/preview/app-preview.apk "$RUNNER_TEMP/testcoldown-startup"
+
+      - name: Keep startup evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-preview-startup
+          path: ${{ runner.temp }}/testcoldown-startup/
+          if-no-files-found: ignore
