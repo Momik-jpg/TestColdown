@@ -1,6 +1,7 @@
 package com.andrin.examcountdown.worker
 
 import android.Manifest
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -25,6 +26,10 @@ import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+
+internal enum class ReminderPostResult {
+    Submitted, AppNotificationsDisabled, ReminderChannelDisabled
+}
 
 class ExamReminderWorker(
     appContext: Context,
@@ -89,7 +94,7 @@ class ExamReminderWorker(
         const val KEY_REMINDER_LABEL = "reminder_label"
         const val KEY_SNOOZE = "is_snooze"
 
-        fun showImmediateNotification(
+        internal fun showImmediateNotification(
             context: Context,
             examId: String,
             title: String,
@@ -97,16 +102,24 @@ class ExamReminderWorker(
             startsAtMillis: Long,
             reminderLabel: String?,
             allowSnooze: Boolean = true
-        ) {
+        ): ReminderPostResult {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val permissionGranted = ContextCompat.checkSelfPermission(
                     context,
                     Manifest.permission.POST_NOTIFICATIONS
                 ) == PackageManager.PERMISSION_GRANTED
-                if (!permissionGranted) return
+                if (!permissionGranted) return ReminderPostResult.AppNotificationsDisabled
+            }
+            val manager = context.getSystemService(NotificationManager::class.java)
+            if (manager == null || !manager.areNotificationsEnabled()) {
+                return ReminderPostResult.AppNotificationsDisabled
             }
 
             ExamNotificationManager.ensureChannel(context)
+            if (manager.getNotificationChannel(ExamNotificationManager.CHANNEL_ID)
+                    ?.importance == NotificationManager.IMPORTANCE_NONE) {
+                return ReminderPostResult.ReminderChannelDisabled
+            }
 
             val startText = formatExamDate(startsAtMillis)
             val compactLine = listOfNotNull(
@@ -173,6 +186,7 @@ class ExamReminderWorker(
             }
 
             ExamNotificationManager.postReminder(context, examId, notification.build())
+            return ReminderPostResult.Submitted
         }
 
         private fun createSnoozePendingIntent(
