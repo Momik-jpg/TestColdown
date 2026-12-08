@@ -2,6 +2,7 @@ package com.andrin.examcountdown.reminder
 
 import android.Manifest
 import android.app.Application
+import android.app.Notification
 import android.app.NotificationManager
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
@@ -108,6 +109,26 @@ class QuietHoursDeliveryTest {
             .get(10, TimeUnit.SECONDS).count { it.state == WorkInfo.State.ENQUEUED })
         assertEquals("A replacement snooze should not leave the prior quiet-end delivery", 2, activeScheduled(exam.id))
         assertEquals("The automatic quiet-end delivery must survive", 1, pending(exam.id))
+    }
+
+    @Test fun deferredWorkShowsTheCurrentExamWhenNotificationsAreNoLongerQuiet() = runBlocking {
+        val (exam, quiet) = createExam(enabled = true)
+        runWorker(exam)
+        assertEquals(0, notificationManager.activeNotifications.size)
+        assertEquals(1, pending(exam.id))
+        val repository = ExamRepository(app)
+        val updated = exam.copy(title = "Aktualisierte Musterprüfung", location = "Raum F42")
+        assertEquals(true, repository.updateManualExam(exam, updated))
+        repository.saveQuietHours(quiet.copy(enabled = false))
+        try {
+            runWorker(exam, reminderLabel = "Nach stiller Zeit")
+            val notification = notificationManager.activeNotifications.single().notification
+            assertEquals(updated.title, notification.extras.getString(Notification.EXTRA_TITLE))
+            assertEquals(true, notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.contains("Raum F42"))
+            assertEquals("Nach stiller Zeit", notification.extras.getString(Notification.EXTRA_SUB_TEXT))
+        } finally {
+            ExamReminderScheduler.clearStoredExamReminders(app, exam.id)
+        }
     }
 
     private fun activeScheduled(examId: String): Int {
