@@ -47,11 +47,23 @@ Die [Versionshinweise zur Beta 15](https://github.com/Momik-jpg/TestColdown/rele
 
 ## Vorschau selbst bauen
 
+**Linux und macOS**
+
 ```bash
-./gradlew :app:testDebugUnitTest :app:lintPreview :app:assemblePreview --no-daemon
+./gradlew :app:assemblePreview --no-daemon
 ```
 
-Die separate Test-APK liegt unter `.build/app/outputs/apk/preview/app-preview.apk`. Der Testschlüssel ersetzt keine mit dem Produktionsschlüssel signierte App.
+**Windows PowerShell**
+
+```powershell
+.\gradlew.bat :app:assemblePreview --no-daemon
+```
+
+Die APK liegt unter `.build/app/outputs/apk/preview/app-preview.apk`. Unter Windows mit gesetztem `LOCALAPPDATA` liegt sie unter `%LOCALAPPDATA%\ExamCountdownBuild\app\outputs\apk\preview\app-preview.apk`.
+
+Der lokale Build verwendet `com.andrin.examcountdown.preview` und das Debug-Zertifikat deiner Entwicklungsumgebung. Wenn du bereits die veröffentlichte Beta installiert hast, prüfe ihre Signatur vor einem Update. [Installation und Sicherung](#installation-auf-android).
+
+Für die automatisierte Prüfung stehen `:app:testDebugUnitTest` und `:app:lintPreview` zur Verfügung. Das GitHub-Artefakt `ExamCountdown-debug-apk` hat die Paketkennung der Produktions-App. [CI-Artefakt prüfen](docs/debug-apk-verification.md).
 
 ## Ersteinrichtung
 Ohne Kalender folge dem [Schnellstart](#schnellstart-ohne-schulkalender).
