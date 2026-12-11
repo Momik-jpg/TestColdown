@@ -1228,6 +1228,11 @@ fun ExamCountdownScreen(
         Brush.verticalGradient(listOf(scheme.background, scheme.background))
     }
 
+    if (!preferencesLoaded) {
+        Surface(modifier = Modifier.fillMaxSize()) {}
+        return
+    }
+
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
