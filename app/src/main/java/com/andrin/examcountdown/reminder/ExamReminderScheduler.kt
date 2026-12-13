@@ -1,6 +1,7 @@
 package com.andrin.examcountdown.reminder
 
 import android.content.Context
+import android.util.Log
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -16,8 +17,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 object ExamReminderScheduler {
+    private val storedExamSyncMutex = Mutex()
+
     suspend fun scheduleExamReminder(
         context: Context,
         exam: Exam,
@@ -102,18 +107,26 @@ object ExamReminderScheduler {
 
     fun syncFromStoredExams(context: Context) {
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-            val repository = ExamRepository(context.applicationContext)
-            val quietHours = repository.readQuietHoursConfig()
-            val exams = repository.readSnapshot()
-            exams.forEach { exam ->
-                scheduleExamReminder(
-                    context = context,
-                    exam = exam,
-                    quietHoursOverride = quietHours
-                )
-            }
+            runCatching { syncFromStoredExamsNow(context) }
+                .onFailure { exception -> Log.e(TAG, "Could not reschedule exam reminders", exception) }
         }
     }
+
+    suspend fun syncFromStoredExamsNow(context: Context) = storedExamSyncMutex.withLock {
+        val appContext = context.applicationContext
+        val repository = ExamRepository(appContext)
+        val quietHours = repository.readQuietHoursConfig()
+        val exams = repository.readSnapshot()
+        exams.forEach { exam ->
+            scheduleExamReminder(
+                context = appContext,
+                exam = exam,
+                quietHoursOverride = quietHours
+            )
+        }
+    }
+
+    private const val TAG = "ExamReminderScheduler"
 
     fun scheduleSnoozeReminder(
         context: Context,
