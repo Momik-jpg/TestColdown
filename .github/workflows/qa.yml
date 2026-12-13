@@ -43,6 +43,28 @@ jobs:
           test -s "$apk"
           test -s "$mapping"
           echo "Minified preview APK: $(wc -c < "$apk") bytes" >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p preview-package
+          cp -- "$apk" preview-package/app-preview.apk
+          (cd preview-package && sha256sum app-preview.apk > SHA256SUMS.txt)
+
+      - name: Install and smoke-test the minified preview
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          ANDROID_SMOKE_APPLICATION_ID: com.andrin.examcountdown.preview
+          ANDROID_SMOKE_APK_FILENAME: app-preview.apk
+          ANDROID_SMOKE_OUTPUT: artifacts/preview-smoke
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chown "$(id -u)" /dev/kvm
+          sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -maxdepth 4 -type f -name sdkmanager | sort -V | tail -n 1)"
+          avdmanager="$(dirname "$sdkmanager")/avdmanager"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/testcoldown-preview-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          image='system-images;android-34;google_apis;x86_64'
+          "$sdkmanager" --install emulator "$image"
+          printf 'no\n' | "$avdmanager" create avd --force --name testcoldown-ci --path "$ANDROID_AVD_HOME/testcoldown-ci.avd" --package "$image"
+          bash scripts/verify-debug-apk-emulator.sh preview-package
 
       - name: Upload QA reports
         if: always()
@@ -55,4 +77,5 @@ jobs:
             app/build/reports/**
             app/build/test-results/**
             artifacts/study-ui/*.png
+            artifacts/preview-smoke/*.png
           if-no-files-found: warn

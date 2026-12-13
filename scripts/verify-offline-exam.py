@@ -1,5 +1,6 @@
 """Smoke-test one fictional exam on the workflow's disposable Android emulator."""
 
+import os
 import re
 import subprocess
 import sys
@@ -7,7 +8,7 @@ import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-PKG = "com.andrin.examcountdown"
+PKG = os.environ.get("ANDROID_SMOKE_APPLICATION_ID", "com.andrin.examcountdown")
 TITLE = "CIProbeMathe"
 DUMP = "/sdcard/testcoldown-ci-window.xml"
 
@@ -90,7 +91,7 @@ def visible_exam_input(root):
 
 def restart():
     adb("shell", "am", "force-stop", PKG)
-    launch = adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity", timeout=45)
+    launch = adb("shell", "am", "start", "-W", "-n", f"{PKG}/com.andrin.examcountdown.MainActivity", timeout=45)
     if "Status: ok" not in launch.splitlines():
         raise RuntimeError("Android did not restart the app")
 
