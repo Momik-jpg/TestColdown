@@ -38,7 +38,7 @@ while :; do
 done
 echo "Android boot completed."
 api="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
-test "$api" = 34
+test "$api" = "${ANDROID_SMOKE_API_LEVEL:-34}"
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell cmd connectivity airplane-mode enable
