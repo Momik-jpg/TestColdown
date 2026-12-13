@@ -410,9 +410,9 @@ fun ExamCountdownScreen(
         onboardingImportEvents = importEventsEnabled
     }
 
-    LaunchedEffect(hostActivity, screenshotProtectionEnabled) {
+    LaunchedEffect(hostActivity, screenshotProtectionEnabled, appLockInitialized, appLockEnabled) {
         val window = hostActivity?.window ?: return@LaunchedEffect
-        if (screenshotProtectionEnabled) {
+        if (screenshotProtectionEnabled || (appLockInitialized && appLockEnabled)) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -589,6 +589,38 @@ fun ExamCountdownScreen(
         if (lastSeenVersion != BuildConfig.VERSION_NAME) {
             showChangelogDialog = true
         }
+    }
+
+    if (appLockInitialized && appLockEnabled && !isAppUnlocked) {
+        AppUnlockDialog(
+            showBiometricButton = appLockBiometricEnabled && biometricAvailable && hostActivity != null,
+            biometricError = biometricUnlockError,
+            onUseBiometric = {
+                val activity = hostActivity ?: return@AppUnlockDialog
+                runBiometricUnlock(
+                    activity = activity,
+                    title = "App entsperren",
+                    subtitle = "Mit Fingerabdruck oder Face entsperren",
+                    onSuccess = {
+                        isAppUnlocked = true
+                        biometricUnlockError = null
+                    },
+                    onFailure = { error ->
+                        biometricUnlockError = error
+                    }
+                )
+            },
+            onUnlock = { pin, onResult ->
+                viewModel.verifyAppLockPin(pin) { result ->
+                    if (result.success) {
+                        isAppUnlocked = true
+                        biometricUnlockError = null
+                    }
+                    onResult(result.success, result.message)
+                }
+            }
+        )
+        return
     }
 
     if (showAddDialog) {
@@ -1163,37 +1195,6 @@ fun ExamCountdownScreen(
         )
     }
 
-    if (appLockEnabled && !isAppUnlocked) {
-        AppUnlockDialog(
-            showBiometricButton = appLockBiometricEnabled && biometricAvailable && hostActivity != null,
-            biometricError = biometricUnlockError,
-            onUseBiometric = {
-                val activity = hostActivity ?: return@AppUnlockDialog
-                runBiometricUnlock(
-                    activity = activity,
-                    title = "App entsperren",
-                    subtitle = "Mit Fingerabdruck oder Face entsperren",
-                    onSuccess = {
-                        isAppUnlocked = true
-                        biometricUnlockError = null
-                    },
-                    onFailure = { error ->
-                        biometricUnlockError = error
-                    }
-                )
-            },
-            onUnlock = { pin, onResult ->
-                viewModel.verifyAppLockPin(pin) { result ->
-                    if (result.success) {
-                        isAppUnlocked = true
-                        biometricUnlockError = null
-                    }
-                    onResult(result.success, result.message)
-                }
-            }
-        )
-    }
-
     val closeSettings = {
         selectedTab = lastContentTab.takeIf { it in visibleTabs && it != HomeTab.SETTINGS } ?: HomeTab.EXAMS
     }
@@ -1207,6 +1208,11 @@ fun ExamCountdownScreen(
     val scheme = MaterialTheme.colorScheme
     val headerBrush = remember(scheme.background) {
         Brush.verticalGradient(listOf(scheme.background, scheme.background))
+    }
+
+    if (!preferencesLoaded) {
+        Surface(modifier = Modifier.fillMaxSize()) {}
+        return
     }
 
     Scaffold(
