@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-package_dir="$(cd -- "${1:?Pass the Android debug artifact directory}" && pwd)"
+package_dir="$(cd -- "${1:?Pass the Android artifact directory}" && pwd)"
+app_id="${ANDROID_SMOKE_APPLICATION_ID:-com.andrin.examcountdown}"
+apk_filename="${ANDROID_SMOKE_APK_FILENAME:-app-debug.apk}"
+activity="com.andrin.examcountdown.MainActivity"
 (
   cd "$package_dir"
   sha256sum --check SHA256SUMS.txt
@@ -43,11 +46,10 @@ adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell cmd connectivity airplane-mode enable
 adb shell svc wifi disable
-adb install "$package_dir/app-debug.apk"
-app_id=com.andrin.examcountdown
+adb install "$package_dir/$apk_filename"
 adb shell pm grant "$app_id" android.permission.POST_NOTIFICATIONS
 
-launch="$(timeout 45 adb shell am start -W -n "$app_id/.MainActivity" | tr -d '\r')"
+launch="$(timeout 45 adb shell am start -W -n "$app_id/$activity" | tr -d '\r')"
 printf '%s\n' "$launch"
 grep -Fx 'Status: ok' <<< "$launch"
 pid="$(adb shell pidof "$app_id" | tr -d '\r')"
@@ -55,7 +57,7 @@ test -n "$pid"
 sleep 3
 test "$(adb shell pidof "$app_id" | tr -d '\r')" = "$pid"
 top="$(adb shell dumpsys activity activities | tr -d '\r')"
-grep -E '(topResumedActivity|mResumedActivity).*com\.andrin\.examcountdown/\.MainActivity' <<< "$top"
-echo "The exact debug artifact installed and stayed in the foreground on Android API $api."
+grep -E '(topResumedActivity|mResumedActivity)' <<< "$top" | grep -F "$app_id/" | grep -F MainActivity
+echo "The exact $apk_filename artifact started on Android API $api."
 
 python3 scripts/verify-offline-exam.py "${ANDROID_SMOKE_OUTPUT:-android-smoke-evidence}"
