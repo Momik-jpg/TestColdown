@@ -218,6 +218,7 @@ fun ExamCountdownScreen(
     val onboardingDone by viewModel.onboardingDone.collectAsStateWithLifecycle()
     val onboardingPromptSeen by viewModel.onboardingPromptSeen.collectAsStateWithLifecycle()
     val preferencesLoaded by viewModel.preferencesLoaded.collectAsStateWithLifecycle()
+    val needsCalendarReconnect by viewModel.needsCalendarReconnect.collectAsStateWithLifecycle()
     val quietHours by viewModel.quietHours.collectAsStateWithLifecycle()
     val syncStatus by viewModel.syncStatus.collectAsStateWithLifecycle()
     val syncDiagnostics by viewModel.syncDiagnostics.collectAsStateWithLifecycle()
@@ -410,12 +411,16 @@ fun ExamCountdownScreen(
         onboardingImportEvents = importEventsEnabled
     }
 
-    LaunchedEffect(hostActivity, screenshotProtectionEnabled) {
-        val window = hostActivity?.window ?: return@LaunchedEffect
-        if (screenshotProtectionEnabled) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    LaunchedEffect(hostActivity, appLockEnabled, screenshotProtectionEnabled) {
+        val activity = hostActivity ?: return@LaunchedEffect
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            activity.setRecentsScreenshotEnabled(!appLockEnabled && !screenshotProtectionEnabled)
+        }
+        val protectOlderRecents = appLockEnabled && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+        if (screenshotProtectionEnabled || protectOlderRecents) {
+            activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         } else {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
 
@@ -564,6 +569,12 @@ fun ExamCountdownScreen(
         }
     }
 
+    LaunchedEffect(needsCalendarReconnect, appLockEnabled, isAppUnlocked) {
+        if (needsCalendarReconnect && (!appLockEnabled || isAppUnlocked)) {
+            snackbarHostState.showSnackbar("Der Kalenderspeicher ist nicht verfügbar. Verbinde deinen Kalender erneut.")
+        }
+    }
+
     LaunchedEffect(preferencesLoaded, onboardingDone, onboardingPromptSeen, savedIcalUrls) {
         if (!preferencesLoaded) return@LaunchedEffect
 
@@ -590,6 +601,44 @@ fun ExamCountdownScreen(
             showChangelogDialog = true
         }
     }
+
+    val tabStateHolder = rememberSaveableStateHolder()
+    val showProtectedContent = AppLockContentGate(
+        preferencesLoaded = preferencesLoaded,
+        lockEnabled = appLockEnabled,
+        lockInitialized = appLockInitialized,
+        unlocked = isAppUnlocked
+    ) {
+        AppUnlockDialog(
+            showBiometricButton = appLockBiometricEnabled && biometricAvailable && hostActivity != null,
+            biometricError = biometricUnlockError,
+            onUseBiometric = {
+                val activity = hostActivity ?: return@AppUnlockDialog
+                runBiometricUnlock(
+                    activity = activity,
+                    title = "App entsperren",
+                    subtitle = "Mit Fingerabdruck oder Face entsperren",
+                    onSuccess = {
+                        isAppUnlocked = true
+                        biometricUnlockError = null
+                    },
+                    onFailure = { error ->
+                        biometricUnlockError = error
+                    }
+                )
+            },
+            onUnlock = { pin, onResult ->
+                viewModel.verifyAppLockPin(pin) { result ->
+                    if (result.success) {
+                        isAppUnlocked = true
+                        biometricUnlockError = null
+                    }
+                    onResult(result.success, result.message)
+                }
+            }
+        )
+    }
+    if (!showProtectedContent) return
 
     if (showAddDialog) {
         AddExamDialog(
@@ -917,7 +966,7 @@ fun ExamCountdownScreen(
     if (showBackupExportDialog) {
         BackupExportDialog(
             title = "Backup Export",
-            message = "Standard: verschlüsselt (empfohlen). Unverschlüsselt nur mit Warn-Bestätigung.",
+            message = "Standard: verschlüsselt (empfohlen). Leerzeichen am Anfang und Ende zählen zum Passwort. Unverschlüsselt nur nach Bestätigung.",
             password = backupExportPassword,
             allowUnencrypted = backupExportAllowUnencrypted,
             confirmLabel = "Exportieren",
@@ -947,7 +996,7 @@ fun ExamCountdownScreen(
                     return@confirmExport
                 }
                 showBackupExportDialog = false
-                val password = backupExportPassword.trim()
+                val password = backupExportPassword
                 backupExportPassword = ""
                 backupViewModel.prepareBackupDocument(exportMode, password)
             }
@@ -1163,37 +1212,6 @@ fun ExamCountdownScreen(
         )
     }
 
-    if (appLockEnabled && !isAppUnlocked) {
-        AppUnlockDialog(
-            showBiometricButton = appLockBiometricEnabled && biometricAvailable && hostActivity != null,
-            biometricError = biometricUnlockError,
-            onUseBiometric = {
-                val activity = hostActivity ?: return@AppUnlockDialog
-                runBiometricUnlock(
-                    activity = activity,
-                    title = "App entsperren",
-                    subtitle = "Mit Fingerabdruck oder Face entsperren",
-                    onSuccess = {
-                        isAppUnlocked = true
-                        biometricUnlockError = null
-                    },
-                    onFailure = { error ->
-                        biometricUnlockError = error
-                    }
-                )
-            },
-            onUnlock = { pin, onResult ->
-                viewModel.verifyAppLockPin(pin) { result ->
-                    if (result.success) {
-                        isAppUnlocked = true
-                        biometricUnlockError = null
-                    }
-                    onResult(result.success, result.message)
-                }
-            }
-        )
-    }
-
     val closeSettings = {
         selectedTab = lastContentTab.takeIf { it in visibleTabs && it != HomeTab.SETTINGS } ?: HomeTab.EXAMS
     }
@@ -1203,7 +1221,6 @@ fun ExamCountdownScreen(
     }
     BackHandler(enabled = selectedTab == HomeTab.SETTINGS) { closeSettings() }
 
-    val tabStateHolder = rememberSaveableStateHolder()
     val scheme = MaterialTheme.colorScheme
     val headerBrush = remember(scheme.background) {
         Brush.verticalGradient(listOf(scheme.background, scheme.background))
