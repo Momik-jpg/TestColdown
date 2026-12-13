@@ -37,7 +37,7 @@ class AppInformationUiTest {
         assertTrue(asset(AppInformationPage.PRIVACY).contains("IP-Adresse"))
         val licenses = asset(AppInformationPage.LICENSES)
         assertTrue(licenses.contains("MIT License"))
-        assertTrue(licenses.contains("LicenseRef-TestColdown-NC-Privacy-1.0"))
+        assertTrue(licenses.contains("CC-BY-NC-ND-4.0"))
         assertTrue(licenses.contains("Kein Verkauf"))
         assertTrue(licenses.contains("Bisherige TestColdown-Bestandteile"))
         assertTrue(licenses.contains("Benutzerdaten"))
