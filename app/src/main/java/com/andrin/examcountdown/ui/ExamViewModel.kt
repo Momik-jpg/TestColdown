@@ -32,6 +32,7 @@ import com.andrin.examcountdown.ui.tabs.state.TimetableTabUiState
 import com.andrin.examcountdown.worker.IcalSyncScheduler
 import com.andrin.examcountdown.worker.ExamReminderWorker
 import com.andrin.examcountdown.worker.ReminderPostResult
+import com.andrin.examcountdown.reminder.ExamNotificationManager
 import com.andrin.examcountdown.widget.WidgetUpdater
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -62,6 +63,8 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList()
     )
+    val needsCalendarReconnect = repository.needsCalendarReconnect
+
     val savedIcalUrls = repository.iCalUrlsFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -157,11 +160,17 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = true
     )
-    val appLockEnabled = repository.appLockEnabledFlow.stateIn(
+    val appLockEnabled = repository.appLockEnabledFlow.stateIn<Boolean?>(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = false
+        started = SharingStarted.Eagerly,
+        initialValue = null
     )
+    val appLockGraceMillis = repository.appLockGraceMillisFlow.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        0L
+    )
+
     val appLockBiometricEnabled = repository.appLockBiometricEnabledFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -665,6 +674,8 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             runCatching {
                 repository.enableAppLockWithPin(pin, biometricEnabled = biometricEnabled)
+                ExamNotificationManager.clearCalendarNotifications(getApplication())
+                WidgetUpdater.updateAll(getApplication())
             }.onSuccess {
                 onDone(true, "App-Schutz aktiviert.")
             }.onFailure { throwable ->
@@ -682,6 +693,7 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             repository.disableAppLock()
+            WidgetUpdater.updateAll(getApplication())
             onDone(true, "App-Schutz deaktiviert.")
         }
     }
@@ -696,6 +708,10 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.setAppLockBiometricEnabled(enabled)
         }
+    }
+
+    fun setAppLockGraceMillis(millis: Long) {
+        viewModelScope.launch { repository.setAppLockGraceMillis(millis) }
     }
 
     fun setScreenshotProtectionEnabled(enabled: Boolean) {
