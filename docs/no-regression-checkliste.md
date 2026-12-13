@@ -18,6 +18,9 @@
 - [ ] Event-Import ist nur aktiv, wenn der Schalter aktiviert ist.
 
 ## UI
+
+- Android 15 und 16: Untere Navigation, alle Tabs und Dialoge mit Gesten- und Drei-Tasten-Navigation, Displayaussparung und geöffneter Tastatur prüfen.
+- Der APK-Smoke-Test installiert und startet den Debug-Build auf API 34, 35 und 36 und prüft einen lokalen Prüfungseintrag nach einem Neustart.
 - [ ] Prüfungs-Suche/Filter/Sortierung funktionieren.
 - [ ] Kollisionen werden sichtbar markiert.
 - [ ] Events-Tab stellt ganztägige Einträge korrekt dar.

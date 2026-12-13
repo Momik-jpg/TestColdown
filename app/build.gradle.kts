@@ -1,6 +1,8 @@
 import java.io.FileInputStream
 import java.util.Properties
 import org.gradle.api.GradleException
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 import org.gradle.api.tasks.Copy
 import org.gradle.testing.jacoco.tasks.JacocoReport
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
@@ -17,6 +19,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.serialization")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 jacoco {
@@ -55,14 +58,23 @@ if (hasKeystoreProperties) {
     FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+        // Keep the Compose lint checks compatible while moving to the SDK 36 toolchain.
+        languageVersion.set(KotlinVersion.KOTLIN_2_0)
+        apiVersion.set(KotlinVersion.KOTLIN_2_0)
+    }
+}
+
 android {
     namespace = "com.andrin.examcountdown"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.andrin.examcountdown"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 36
         versionCode = 38
         versionName = "1.6.15"
 
@@ -111,17 +123,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     buildFeatures {
         buildConfig = true
         compose = true
-    }
-
-    composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.15"
     }
 
     packaging {
@@ -279,6 +283,8 @@ dependencies {
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.work:work-runtime-ktx:2.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")
+    // Match the Kotlin API version so Compose lint can read dependency metadata.
+    implementation("org.jetbrains.kotlin:kotlin-stdlib:2.0.21")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")

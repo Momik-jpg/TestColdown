@@ -86,7 +86,7 @@ Ohne Kalender folge dem [Schnellstart](#schnellstart-ohne-schulkalender).
 ## Entwicklung
 ### Voraussetzungen
 - JDK 17
-- Android SDK (Compile/Target SDK 34)
+- Android SDK (Compile/Target SDK 36), Android Gradle Plugin 8.10 und Gradle 8.11.1
 
 ### Wichtige Befehle
 ```bash
