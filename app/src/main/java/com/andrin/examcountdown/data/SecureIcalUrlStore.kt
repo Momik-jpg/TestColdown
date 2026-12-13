@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.annotation.VisibleForTesting
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import javax.crypto.AEADBadTagException
 
 internal class SecureIcalUrlStore private constructor(
     private val securePreferences: SharedPreferences,
@@ -132,13 +133,39 @@ internal class SecureIcalUrlStore private constructor(
                 .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
                 .build()
 
-            return EncryptedSharedPreferences.create(
-                context,
-                fileName,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            return recoverEncryptedPreferences(
+                deleteUnreadableFile = { context.deleteSharedPreferences(fileName) },
+                open = {
+                    EncryptedSharedPreferences.create(
+                    context,
+                    fileName,
+                    masterKey,
+                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+                    )
+                }
             )
+        }
+
+        internal fun <T> recoverEncryptedPreferences(
+            deleteUnreadableFile: () -> Unit,
+            open: () -> T
+        ): T = try {
+            open()
+        } catch (corruptFile: AEADBadTagException) {
+            // Only an authentication-tag failure proves the stored encrypted
+            // preferences are unreadable. Keystore/key-generation failures keep
+            // the file so a transient system problem cannot destroy user data.
+            deleteUnreadableFile()
+            try {
+                open()
+            } catch (retryFailure: Exception) {
+                retryFailure.addSuppressed(corruptFile)
+                throw IllegalStateException(
+                    "Kalender-Verbindung muss nach einem Speicherfehler erneut eingerichtet werden.",
+                    retryFailure
+                )
+            }
         }
     }
 }
