@@ -30,9 +30,19 @@ jobs:
         run: chmod +x gradlew
 
       - name: QA checks (compile, tests, lint, debug build)
-        run: ./gradlew :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --no-daemon
+        run: ./gradlew :app:compileDebugKotlin :app:debugUnitTestCoverage :app:lintDebug :app:assembleDebug --no-daemon
         env:
           STUDY_UI_ARTIFACTS: ${{ github.workspace }}/artifacts/study-ui
+
+      - name: Verify minified preview and R8 mapping
+        run: |
+          set -euo pipefail
+          ./gradlew :app:assemblePreview --no-daemon
+          apk=.build/app/outputs/apk/preview/app-preview.apk
+          mapping=.build/app/outputs/mapping/preview/mapping.txt
+          test -s "$apk"
+          test -s "$mapping"
+          echo "Minified preview APK: $(wc -c < "$apk") bytes" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload QA reports
         if: always()
