@@ -40,7 +40,7 @@ class AppInformationUiTest {
         assertTrue(licenses.contains("CC-BY-NC-ND-4.0"))
         assertTrue(licenses.contains("Kein Verkauf"))
         assertTrue(licenses.contains("Bisherige TestColdown-Bestandteile"))
-        assertTrue(licenses.contains("Benutzerdaten"))
+        assertTrue(licenses.contains("Attribution-NonCommercial-NoDerivatives 4.0 International Public License"))
         assertTrue(licenses.contains("## androidx.core:core-ktx:1.13.0"))
         assertTrue(licenses.contains("Apache License"))
         assertTrue(licenses.contains("Originale Hinweise"))
