@@ -124,6 +124,6 @@ Ohne Kalender folge dem [Schnellstart](#schnellstart-ohne-schulkalender).
 
 ## Lizenz
 
-Neue eigene Ergänzungen ab Beta 12: [Nutzungslizenz](LICENSE) mit Verboten gegen Verkauf, Werbung, Betrug und Datensammlung durch Anbieter. Kostenlose private und Bildungsnutzung ist erlaubt.
+Eigene Ergänzungen ab Beta 12 stehen unter der [Creative Commons Namensnennung – Nicht kommerziell – Keine Bearbeitungen 4.0 International](LICENSE) (CC BY-NC-ND 4.0). Du darfst die App kopieren und weitergeben, solange du den Urheber nennst. Verkaufen, Werbefinanzierung oder sonstige kommerzielle Nutzung ist nicht erlaubt, ebenso das Verbreiten veränderter Fassungen.
 
-[Genauer Umfang](docs/license-scope.md): Frühere MIT-Rechte und Bibliothekslizenzen bleiben bestehen. Der Quellcode ist einsehbar; die neuen Einschränkungen entsprechen keiner OSI-Open-Source-Lizenz.
+[Genauer Umfang](docs/license-scope.md): Frühere MIT-Rechte und Bibliothekslizenzen bleiben bestehen. Der Quellcode ist einsehbar; CC BY-NC-ND 4.0 ist keine OSI-Open-Source-Lizenz.
