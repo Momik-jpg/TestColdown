@@ -225,7 +225,7 @@ listOf("debug", "release", "preview").forEach { variant ->
             }
             destination.resolve("licenses.md").writeText(listOf(
                 "# Lizenzen & Bildnachweise\n\nOffline-Nachweise für die Laufzeitbibliotheken dieser $variant-Ausgabe.",
-                "## Kurz erklärt\n\nEigene Ergänzungen ab Beta 12 stehen unter CC BY-NC-ND 4.0: kopieren und weitergeben mit Namensnennung ist erlaubt. Kein Verkauf, keine Werbung oder sonstige kommerzielle Nutzung, keine Weitergabe veränderter Fassungen. Frühere MIT-Rechte und Bibliothekslizenzen bleiben bestehen. Der vollständige Umfang steht unten.",
+                "## Kurz erklärt\n\nEigene Ergänzungen von Andrin Maag ab Beta 12 dürfen für nichtkommerzielle Zwecke genutzt, verändert und weitergegeben werden. Bei der Weitergabe müssen die Namensnennung und der Lizenztext erhalten bleiben. Die Nutzung muss dem anwendbaren Recht entsprechen. Die Bereitstellung erfolgt ohne Gewähr und, soweit gesetzlich zulässig, ohne Haftung. Frühere MIT-Rechte und Bibliothekslizenzen bleiben bestehen.",
                 rootProject.file("LICENSE").readText(),
                 rootProject.file("docs/license-scope.md").readText(),
                 "# Bisherige TestColdown-Bestandteile · MIT\n\n" + rootProject.file("third-party/TestColdown-MIT-legacy.txt").readText(),

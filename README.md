@@ -124,6 +124,6 @@ Ohne Kalender folge dem [Schnellstart](#schnellstart-ohne-schulkalender).
 
 ## Lizenz
 
-Eigene Ergänzungen ab Beta 12 stehen unter der [Creative Commons Namensnennung – Nicht kommerziell – Keine Bearbeitungen 4.0 International](LICENSE) (CC BY-NC-ND 4.0). Du darfst die App kopieren und weitergeben, solange du den Urheber nennst. Verkaufen, Werbefinanzierung oder sonstige kommerzielle Nutzung ist nicht erlaubt, ebenso das Verbreiten veränderter Fassungen.
+Die [Lizenz für eigene Ergänzungen](LICENSE) gilt für dafür lizenzierbare Beiträge von Andrin Maag ab Beta 12. Du darfst die Inhalte für nichtkommerzielle Zwecke nutzen, verändern und in Original- oder bearbeiteter Form weitergeben. Bei der Weitergabe müssen die Namensnennung von Andrin Maag (Momik-jpg) und der vollständige Lizenztext erhalten bleiben. Die Nutzung muss dem anwendbaren Recht entsprechen. Die Inhalte werden ohne Gewähr und, soweit gesetzlich zulässig, ohne Haftung bereitgestellt.
 
-[Genauer Umfang](docs/license-scope.md): Frühere MIT-Rechte und Bibliothekslizenzen bleiben bestehen. Der Quellcode ist einsehbar; CC BY-NC-ND 4.0 ist keine OSI-Open-Source-Lizenz.
+[Lizenzumfang](docs/license-scope.md): Frühere MIT-Rechte, Beiträge anderer Urheber und Bibliothekslizenzen gelten nach ihren jeweiligen Bedingungen.
