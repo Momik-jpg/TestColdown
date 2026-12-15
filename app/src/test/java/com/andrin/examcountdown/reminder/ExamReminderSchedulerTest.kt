@@ -16,7 +16,9 @@ class ExamReminderSchedulerTest {
             reminderLeadTimesMinutes = listOf(15, 60, 1_560, 2_880, 60)
         )
         val reminders = ExamReminderScheduler.resolveTriggerTimes(
-            exam, QuietHoursConfig(), nowMillis = start - 2_880 * 60_000L
+            exam,
+            QuietHoursConfig(),
+            nowMillis = start - 2_880 * 60_000L
         )
         assertEquals(
             listOf(
