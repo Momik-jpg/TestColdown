@@ -1,6 +1,6 @@
 # Lizenzumfang ab Beta 12
 
-Die Lizenz CC BY-NC-ND 4.0 in LICENSE (bis Dezember 2026: TestColdown-Nutzungslizenz 1.0) betrifft ausschließlich neue, vom Projektinhaber lizenzierbare Ergänzungen gegenüber diesem bisherigen MIT-Quellstand:
+Die Projektlizenz in `LICENSE` gilt ausschliesslich für die dafür lizenzierbaren Ergänzungen von Andrin Maag gegenüber diesem bisherigen MIT-Quellstand:
 
 33e575222a6657090a943971b27655e999ccde10
 
@@ -8,6 +8,6 @@ Der Quellstand ist über den Branch feat/beta11-coherent-design und die Git-Hist
 
 Bereits dort enthaltene Bestandteile behalten die MIT-Erlaubnis. Der vollständige Originaltext liegt in third-party/TestColdown-MIT-legacy.txt. Fremde Bibliotheken behalten ihre eigenen Lizenzen. Eine ältere MIT-Fassung kann deshalb weiter verkauft oder geändert werden; diese neuen Bedingungen verbieten das nicht rückwirkend.
 
-Die Einschränkungen von CC BY-NC-ND 4.0 gelten nur, soweit an neuen Ergänzungen lizenzierbare Rechte bestehen. Die Lizenz kann weder den Verkauf bereits frei lizenzierter Bestandteile noch eine unabhängige Nachimplementierung technisch verhindern. Bei Beiträgen anderer Urheber muss deren Berechtigung zur jeweiligen Lizenz gesondert geklärt werden; sie werden durch diese Datei nicht pauschal dem Projektinhaber zugerechnet.
+Früher erteilte Lizenzen bleiben gültig. Das gilt auch für Kopien, die zuvor unter CC BY-NC-ND 4.0 lizenziert wurden. Für Beiträge anderer Urheber gelten ihre jeweiligen Lizenzen. Eine separate Freigabe einzelner Beiträge muss mit ihren Rechteinhabern geklärt werden.
 
 Quellen für die Abgrenzung: https://opensource.org/license/mit und https://opensource.org/osd. Dies ist ein projektbezogener Lizenztext, keine bestätigte Rechtsprüfung.

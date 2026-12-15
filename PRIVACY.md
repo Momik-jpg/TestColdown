@@ -4,7 +4,7 @@ Stand: 7. Oktober 2026 · TestColdown / ExamCountdown, Version 1.6.15.
 
 ## Projekt und Kontakt
 
-TestColdown wird von Andrin Maag veröffentlicht. Eigene Ergänzungen ab Beta 12 stehen unter CC BY-NC-ND 4.0; bisherige MIT- und Bibliotheksrechte bleiben bestehen. Projekt und allgemeine Kontaktmöglichkeit: https://github.com/Momik-jpg/TestColdown. Nicht vertrauliche Fragen können über die dortigen Issues gestellt werden. Sicherheitsmeldungen bitte über GitHub Private Vulnerability Reporting, sofern verfügbar. Veröffentliche dort keine privaten Kalender-Links, PINs oder Sicherungen.
+TestColdown wird von Andrin Maag veröffentlicht. Für lizenzierbare Ergänzungen von Andrin Maag ab Beta 12 gilt die Projektlizenz in `LICENSE`. Frühere MIT- und Bibliotheksrechte bleiben bestehen. Projekt und allgemeine Kontaktmöglichkeit: https://github.com/Momik-jpg/TestColdown. Nicht vertrauliche Fragen können über die dortigen Issues gestellt werden. Sicherheitsmeldungen bitte über GitHub Private Vulnerability Reporting, sofern verfügbar. Veröffentliche dort keine privaten Kalender-Links, PINs oder Sicherungen.
 
 Diese Hinweise beschreiben die Datenverarbeitung der unveränderten Android-App. Für die Verarbeitung bei deinem Kalenderanbieter, in gewählten Cloud-Speichern, durch Android, deinen Launcher oder GitHub gelten deren eigene Hinweise. Die App betreibt keinen eigenen Server und bietet kein Benutzerkonto an.
 
