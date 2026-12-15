@@ -225,7 +225,7 @@ listOf("debug", "release", "preview").forEach { variant ->
             }
             destination.resolve("licenses.md").writeText(listOf(
                 "# Lizenzen & Bildnachweise\n\nOffline-Nachweise für die Laufzeitbibliotheken dieser $variant-Ausgabe.",
-                "## Kurz erklärt\n\nEigene Ergänzungen von Andrin Maag ab Beta 12 dürfen für nichtkommerzielle Zwecke genutzt, verändert und weitergegeben werden. Bei der Weitergabe müssen die Namensnennung und der Lizenztext erhalten bleiben. Die Nutzung muss dem anwendbaren Recht entsprechen. Die Bereitstellung erfolgt ohne Gewähr und, soweit gesetzlich zulässig, ohne Haftung. Frühere MIT-Rechte und Bibliothekslizenzen bleiben bestehen.",
+                "## Kurz erklärt\n\nDie Projektlizenz gilt für dafür lizenzierbare Ergänzungen ab Beta 12. Nutzung, Bearbeitung, Weitergabe und Verkauf sind auch kommerziell erlaubt. Pro Anbieter, Projekt und Kalenderjahr sind die ersten CHF 10’000 Umsatz aus der Software abgabefrei. Auf den Umsatz darüber gehen 5 % an die Rechteinhaber. Bei CHF 12’000 Umsatz beträgt die Abgabe CHF 100. Bei der Weitergabe müssen die Namensnennung von Andrin Maag (Momik-jpg), die übrigen Urheberhinweise und der Lizenztext erhalten bleiben. Die Nutzung muss dem anwendbaren Recht entsprechen. Die Bereitstellung erfolgt ohne Gewähr und, soweit gesetzlich zulässig, ohne Haftung. Frühere MIT-Rechte und Bibliothekslizenzen bleiben bestehen.",
                 rootProject.file("LICENSE").readText(),
                 rootProject.file("docs/license-scope.md").readText(),
                 "# Bisherige TestColdown-Bestandteile · MIT\n\n" + rootProject.file("third-party/TestColdown-MIT-legacy.txt").readText(),
