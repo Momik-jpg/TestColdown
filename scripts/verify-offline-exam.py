@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 PKG = os.environ.get("ANDROID_SMOKE_APPLICATION_ID", "com.andrin.examcountdown")
-TITLE = "CIProbeMathe"
+TITLE = "ciprobemathe"
 DUMP = "/sdcard/testcoldown-ci-window.xml"
 
 
@@ -89,6 +89,13 @@ def visible_exam_input(root):
     return fields[1]
 
 
+def focused_exam_input(root):
+    field = visible_exam_input(root)
+    if field is not None and field.get("focused") == "true":
+        return field
+    return None
+
+
 def restart():
     adb("shell", "am", "force-stop", PKG)
     launch = adb("shell", "am", "start", "-W", "-n", f"{PKG}/com.andrin.examcountdown.MainActivity", timeout=45)
@@ -148,6 +155,7 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     open_add_dialog()
     tap(wait_for(visible_exam_input, "the three add-exam fields"))
+    wait_for(focused_exam_input, "focus on the exam title field")
     adb("shell", "input", "text", TITLE)
     wait_for(lambda x: text_node(x, TITLE), "the typed fictional exam title")
     # On the pinned portrait emulator the IME covers the bottom of the dialog.

@@ -124,6 +124,6 @@ Ohne Kalender folge dem [Schnellstart](#schnellstart-ohne-schulkalender).
 
 ## Lizenz
 
-Die [Lizenz für eigene Ergänzungen](LICENSE) gilt für dafür lizenzierbare Beiträge von Andrin Maag ab Beta 12. Du darfst die Inhalte für nichtkommerzielle Zwecke nutzen, verändern und in Original- oder bearbeiteter Form weitergeben. Bei der Weitergabe müssen die Namensnennung von Andrin Maag (Momik-jpg) und der vollständige Lizenztext erhalten bleiben. Die Nutzung muss dem anwendbaren Recht entsprechen. Die Inhalte werden ohne Gewähr und, soweit gesetzlich zulässig, ohne Haftung bereitgestellt.
+Die [Projektlizenz](LICENSE) gilt für dafür lizenzierbare Ergänzungen ab Beta 12. Nutzung, Bearbeitung, Weitergabe und Verkauf sind auch kommerziell erlaubt. Pro Anbieter, Projekt und Kalenderjahr sind die ersten CHF 10’000 Umsatz aus der Software abgabefrei. Auf den Umsatz darüber gehen 5 % an die Rechteinhaber. Bei CHF 12’000 Umsatz beträgt die Abgabe CHF 100. Bei der Weitergabe müssen die Namensnennung von Andrin Maag (Momik-jpg), die übrigen Urheberhinweise und der Lizenztext erhalten bleiben. Die Nutzung muss dem anwendbaren Recht entsprechen. Die Bereitstellung erfolgt ohne Gewähr und, soweit gesetzlich zulässig, ohne Haftung.
 
-[Lizenzumfang](docs/license-scope.md): Frühere MIT-Rechte, Beiträge anderer Urheber und Bibliothekslizenzen gelten nach ihren jeweiligen Bedingungen.
+[Lizenzumfang](docs/license-scope.md): Frühere MIT-Rechte, ausgenommene Beiträge und Bibliothekslizenzen gelten nach ihren jeweiligen Bedingungen.

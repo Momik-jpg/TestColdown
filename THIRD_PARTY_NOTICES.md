@@ -1,6 +1,6 @@
 # Nutzungslizenz und Bibliotheksnachweise
 
-Die Projektlizenz (`LICENSE`) gilt für die dafür lizenzierbaren Ergänzungen von Andrin Maag ab Beta 12. Frühere Bestandteile behalten MIT: `third-party/TestColdown-MIT-legacy.txt`. Die genaue Abgrenzung steht in `docs/license-scope.md`. Fremde Bibliotheksrechte bleiben unberührt; das gesamte Projekt wird nicht als uneingeschränkt Open Source bezeichnet. Die mitgelieferten Illustrationen und ihr Entstehungsnachweis stehen in `docs/graphics-provenance.md`.
+Die Projektlizenz (`LICENSE`) gilt für die dafür lizenzierbaren Ergänzungen ab Beta 12 von Andrin Maag und den von ihm vertretenen Rechteinhabern. Frühere Bestandteile behalten MIT: `third-party/TestColdown-MIT-legacy.txt`. Die genaue Abgrenzung steht in `docs/license-scope.md`. Fremde Bibliotheksrechte bleiben unberührt; das gesamte Projekt wird nicht als uneingeschränkt Open Source bezeichnet. Die mitgelieferten Illustrationen und ihr Entstehungsnachweis stehen in `docs/graphics-provenance.md`.
 
 Die Android-Ausgaben verwenden AndroidX, Jetpack Compose, Material Components, Kotlin und Kotlinx sowie deren indirekte Laufzeitabhängigkeiten. `generateDebugLegalNotices`, `generatePreviewLegalNotices` und `generateReleaseLegalNotices` ermitteln die tatsächlich aufgelösten Module und Versionen ihrer jeweiligen Runtime-Classpath. Maven-POM-Lizenzangaben werden einschließlich übergeordneter POMs übernommen. Fehlende oder nicht aufgelöste Angaben stoppen den Build zur Prüfung.
 
