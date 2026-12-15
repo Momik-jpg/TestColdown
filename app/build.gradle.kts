@@ -263,7 +263,7 @@ tasks.register<Copy>("copyReleaseAabToDist") {
 }
 
 dependencies {
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.1")
     implementation("com.google.code.findbugs:jsr305:3.0.2") // Runtime annotations referenced by Tink's bytecode.
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
